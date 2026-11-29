@@ -96,6 +96,7 @@ function preludeSource(): string {
   }
   // Lite mode last (legacy/LITE-MODE.md): it wraps matchMedia after the other stand-ins.
   parts.push('/* lite/lite-prelude.js */', readFileSync(join(LEGACY_DIR, 'lite', 'lite-prelude.js'), 'utf8'));
+  parts.push('/* lite/lite-switch.js */', readFileSync(join(LEGACY_DIR, 'lite', 'lite-switch.js'), 'utf8'));
   return parts.join('\n');
 }
 

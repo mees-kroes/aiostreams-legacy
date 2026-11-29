@@ -25,6 +25,12 @@ STEP_REPLY_SECONDS = 200
 
 AVPLAY_CALLS = "(window.__walkAvplayCalls || []).join('\\n')"
 
+# The lite switch (lite/lite-switch.js) shows a hint for 8 s at every start,
+# from DOMContentLoaded on; screenshots are taken once it has gone. readyState
+# 'interactive' comes before DOMContentLoaded, 'complete' only after it.
+HINT_GONE = "document.readyState === 'complete' && !document.getElementById('legacy-lite-hint')"
+HINT_WAIT_SECONDS = 15
+
 # The title every walk opens, so the two browsers' title pages can be compared:
 # the first poster of the first row on home.
 FIRST_POSTER = ("(function () {"
@@ -142,6 +148,10 @@ class Walk:
     def note(self, text):
         self.notes.append(text)
 
+    def wait_hint_gone(self):
+        if not self.run("wait-until %g %s" % (HINT_WAIT_SECONDS, HINT_GONE)).get("ok", False):
+            self.note("the lite switch's hint was still on screen after %d s" % HINT_WAIT_SECONDS)
+
     # -- recording one step ------------------------------------------------
 
     def record(self, number, name, reached, detail=""):
@@ -177,6 +187,7 @@ class Walk:
 
 def step_first_screen(walk):
     reached = walk.wait_for(60, "[data-ui=auth-card] input")
+    walk.wait_hint_gone()
     walk.run("wait 1.5")
     return walk.record(1, "first-screen", reached, "server address form" if reached else
                        "no server address form within 60 s")

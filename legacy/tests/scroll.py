@@ -412,6 +412,8 @@ def set_lite(checks, lite):
     checks.walk.run("wait 2")
     if not checks.walk.wait_for(60, "[data-ui=home-rows] [data-ui=media-row-item]"):
         return False
+    # The reload starts the lite switch's hint again; keep it out of the shots.
+    checks.walk.wait_hint_gone()
     checks.walk.run("wait 3")
     checks.eval(RECORDER)
     has_class = checks.eval("document.documentElement.classList.contains('legacy-lite')")

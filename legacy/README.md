@@ -46,7 +46,7 @@ Build, test, look:
 ```sh
 . legacy/env.sh
 nice -n 10 legacy/build.sh                      # -> legacy/.out/main (ends with the lite-mode check)
-legacy/tests/test.sh                            # unit, static, boot, walk, package on legacy/.out/main
+legacy/tests/test.sh                            # unit, static, boot, walk, scroll, switch, package on legacy/.out/main
 legacy/tests/walk.sh legacy/.out/main --browser modern   # the same walk in a current Chromium
 legacy/tests/compare.sh legacy/.out/main        # -> legacy/.out/main/shots/compare.html
 ```
@@ -62,12 +62,22 @@ list, playback (fake AVPlay that plays a pretend 90-minute film), player control
 search, settings. Screenshots: `<out>/shots/63/`, `<out>/shots/modern/`. The grey "This plugin
 is not supported" box during playback is the desktop stand-in for the TV's video layer.
 
+Two more walks sign in the same way (`walk.sh --walk scroll` and `--walk switch`, both in
+`test.sh`). The scroll check (`tests/scroll.py`) presses Right along a long home row, Down
+through the home rows and Right along a 12-episode row, with lite mode on and off, and checks
+that rows never jump back and that focus stays on screen. The switch check (`tests/switch.py`)
+drives the lite mode switch in the app: the start hint, the panel on Play/Pause, keys held from
+the app while the panel is open, turning lite mode off and on with a restart, and Play/Pause
+left to the video player. Screenshots: `<out>/shots/scroll-63/`, `<out>/shots/switch-63/`
+(and `-modern`).
+
 Works in Chromium 63 at 1280x720: all 14 walk steps, no uncaught errors. Home, the title page,
 the version list, the player controls, search and settings match the modern reference apart
 from the differences below.
 
 Lite mode (`LITE-MODE.md`, `lite/`) is wired: on by default below Chromium 85,
-`localStorage['legacy.lite'] = 'off'` turns it off.
+`localStorage['legacy.lite'] = 'off'` turns it off. Play/Pause on the remote opens its switch
+(`LITE-MODE.md`, "The switch").
 
 Known differences on Chromium 63 (seen in the screenshots):
 
@@ -100,7 +110,7 @@ Known gaps, left for later:
 legacy/build.sh [out-dir]               # default legacy/.out/main
 legacy/check.sh [out-dir] [wait-s]      # Chromium 63 boot report at 1280x720, with a screenshot
 legacy/tests/test.sh [out-dir]          # the test set (see above)
-legacy/tests/walk.sh <out-dir> [--browser 63|modern] [--viewport WxH]
+legacy/tests/walk.sh <out-dir> [--browser 63|modern] [--viewport WxH] [--walk main|scroll|switch]
 legacy/tests/compare.sh <out-dir>       # side-by-side page of two walks
 legacy/harness/reference.sh [out-dir]   # first-screen screenshot in a modern Chromium, 1280x720
 node legacy/harness/scan.mjs <folder>   # static scan for syntax and features M63 lacks
@@ -150,4 +160,4 @@ screenshot `<out-dir>/check/chromium63.png`, exit code 0 = PASS.
 - `lite/` - lite mode (see `LITE-MODE.md`).
 - `tests/` - the test set and the walk (`test.sh`, `walk.sh`, `compare.sh`).
 
-Quick look at every screen: `legacy/tests/shots.sh [out-dir]` walks Chromium 63 and the modern browser at the same time and writes `shots/compare.html` (about 50 s; same result as `walk.sh` twice plus `compare.sh`).
+Quick look at every screen: `legacy/tests/shots.sh [out-dir]` walks Chromium 63 and the modern browser at the same time and writes `shots/compare.html` (same result as `walk.sh` twice plus `compare.sh`), then runs the scroll and switch checks in both browsers the same way.

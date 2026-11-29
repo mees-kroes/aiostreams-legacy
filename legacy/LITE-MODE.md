@@ -24,9 +24,22 @@ Chromium 63 does not know the `prefers-reduced-motion` media query at all (it ar
 4. Extra stylesheet, only under `html.legacy-lite`, for effects upstream does not cover: no `backdrop-filter` (solid background instead), no large blurs or masks, short or no transitions on focus moves. Keep the focus ring instant.
 5. A build check that prints how many reduced-motion rules and sites were found. If the count drops to zero after an upstream update, upstream renamed something and the check fails loudly.
 
+## The switch
+
+`lite/lite-switch.js` turns lite mode on or off from the remote. The build joins it into the prelude right after `lite/lite-prelude.js`.
+
+- At every start a hint shows at the bottom of the screen for 8 seconds: "Reduced animations: ON. Press Play/Pause for options." (or OFF).
+- Play/Pause on the remote opens a panel (keyCode 10252, key `MediaPlayPause`; Play, keyCode 415 or key `MediaPlay`, does the same). While the hint shows, the key always opens the panel. After that, it opens the panel only when the app did not use the key (did not call `preventDefault`), so the video player keeps Play/Pause.
+- In the panel, OK writes the other value to `localStorage['legacy.lite']` and restarts the app, because lite mode is read once at start. Back closes the panel. The panel takes every key while it is open, so no key reaches the app.
+
+The hint and the panel live outside the app's markup: the prelude adds them to `<body>` as plain elements with inline styles, no role and no tabindex, and never focuses them. A switch in the app's settings screen would need an upstream source edit. Outside the app, the switch does not depend on the app's focus navigation, its dialogs or its styles, and it still opens when the app's root element is hidden (tested).
+
+Tests: `lite/lite-switch.test.mjs` (unit tests in a fake page) and `tests/switch.py` (`tests/walk.sh --walk switch`: the hint, the panel, the keys and both restarts in the real app, in Chromium 63 and a current Chromium).
+
+Not verified: that a real Samsung remote delivers Play/Pause to the page outside the video player. The switch and the app both register the key with `tizen.tvinputdevice.registerKey`, but the desktop tests dispatch the key event inside the page.
+
 ## Not in scope
 
-- A switch in the app's settings screen. That needs an upstream source edit. The localStorage override is enough for testing; a settings switch is something to offer upstream later.
 - Removing features. Lite mode changes motion and effects only.
 
 ## How to measure it

@@ -12,7 +12,7 @@ AI coding agents (Claude) wrote almost all of `legacy/` in one night, on 2026-11
 
 ## Status
 
-On 2026-11-29 one person installed this build on one real Samsung TV. The app starts and can be used there. Sideways lists scroll wrongly on that TV. See "Known problems".
+On 2026-11-29 one person installed the first test build on one real Samsung TV. The app starts and can be used there. Sideways lists scrolled wrongly on that TV. See "Known problems".
 
 All other tests ran on a desktop computer in Chromium 63. Chromium 63 is the browser engine of 2019 Samsung TVs.
 
@@ -22,6 +22,8 @@ All other tests ran on a desktop computer in Chromium 63. Chromium 63 is the bro
 | Scripted walk through 14 screens in Chromium 63 at 1280 x 720 | 14 of 14 screens reached, 0 uncaught errors |
 | Home screen compared with a current Chromium | 0.0% image difference |
 | Title page compared with a current Chromium | 0.1% image difference |
+| Scroll check in Chromium 63: home rows, the page and an episode row follow focus, lite mode on and off | 8 of 8 pass |
+| Lite mode switch in the app in Chromium 63: hint, panel, keys, turning lite mode off and on | 9 of 9 steps pass |
 | Static check of the built files | Fails. See "Known problems". |
 
 These parts are not tested:
@@ -44,7 +46,7 @@ The build targets Chromium 63 and later.
 
 ## Known problems
 
-- Sideways lists scroll wrongly on a real TV. A list can jump to the left before it moves right, and items far to the right can be out of reach, for example later episodes of a season. A fix is in progress.
+- On the TV, sideways lists jumped to the left, and later items were out of reach, for example later episodes of a season. The cause was the stand-in for `focus({ preventScroll })`, which Chromium 63 lacks: it undid the row's own scroll. This is fixed and tested in desktop Chromium 63. It is not confirmed on a TV yet.
 - ASS subtitles do not work. The subtitle workers (jassub) do not parse in Chromium 63.
 - Watch party does not work. It needs BigInt, and Chromium 63 has no BigInt.
 - 35 CSS rules that use `:has()` have no effect.
@@ -57,6 +59,8 @@ The build targets Chromium 63 and later.
 ## Lite mode
 
 Lite mode reduces animations and effects, because old TVs have slow processors. Lite mode is on by default on engines older than Chromium 85. It switches on the reduced-motion paths that AIOStreams already has.
+
+To turn lite mode on or off, press Play/Pause on the remote. At every start a hint shows this for 8 seconds; during the hint the key always opens the switch. Later it opens the switch only where the app does not use the key, so the video player keeps Play/Pause. In the switch, OK changes the setting and restarts the app, and Back closes it. It is not yet tested whether a real Samsung remote sends Play/Pause to the app outside the video player.
 
 To override the default, set `localStorage['legacy.lite']` to `on` or `off`. See [`legacy/LITE-MODE.md`](../legacy/LITE-MODE.md).
 

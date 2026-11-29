@@ -2,15 +2,17 @@
 // - reduced-motion CSS rules (inside @media (prefers-reduced-motion: reduce)),
 //   and how many of them have their html.legacy-lite copy,
 // - JS reduced-motion sites in the bundle (matchMedia('(prefers-reduced-motion...)')),
-// - whether the lite prelude is in.
+// - whether the lite prelude is in, and the lite switch with it.
 // Exits 1 when no rule was copied, no JS site is left (upstream renamed
-// something) or the prelude is missing.
+// something), or the prelude or the switch is missing.
 // Usage: node legacy/lite/check-lite.mjs <out-dir | staged-dir>
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { LITE_CLASS, isReduceMedia, postcss } from './reduced-motion.ts';
 
 const PRELUDE_MARK = 'legacy.lite';
+// The switch's panel id: only lite-switch.js has it.
+const SWITCH_MARK = 'legacy-lite-panel';
 const JS_SITE = /matchMedia\(\s*(["'`])\(\s*prefers-reduced-motion\s*(:\s*reduce\s*)?\)\1\s*\)/g;
 
 /** <out-dir>/tizen when given an out-dir, else the folder itself. */
@@ -99,6 +101,11 @@ function preludeFile(dir) {
   return candidates.find((name) => readFileSync(join(dir, name), 'utf8').includes(PRELUDE_MARK));
 }
 
+/** Whether the prelude file also holds the lite switch (lite-switch.js). */
+function hasSwitch(dir, prelude) {
+  return !!prelude && readFileSync(join(dir, prelude), 'utf8').includes(SWITCH_MARK);
+}
+
 function main() {
   const arg = process.argv[2];
   if (!arg) {
@@ -119,17 +126,20 @@ function main() {
   }
   const js = countJs(dir);
   const prelude = preludeFile(dir);
+  const switchIn = hasSwitch(dir, prelude);
 
   console.log(`CSS reduced-motion rules: ${rules}, copied under html.${LITE_CLASS}: ${copied}`);
   console.log(
     `JS reduced-motion sites: ${js.total} (matchMedia reduce: ${js.reduce}, bare (prefers-reduced-motion): ${js.bare})`
   );
   console.log(`lite prelude: ${prelude ? `in ${prelude}` : 'missing'}`);
+  console.log(`lite switch: ${switchIn ? `in ${prelude}` : 'missing'}`);
 
   const problems = [];
   if (copied === 0) problems.push('no reduced-motion CSS rule was copied');
   if (js.total === 0) problems.push('no JS reduced-motion site in the bundle');
   if (!prelude) problems.push(`no script mentions ${PRELUDE_MARK}`);
+  if (!switchIn) problems.push(`the prelude does not hold the lite switch (${SWITCH_MARK})`);
   if (copied > 0 && copied < rules)
     console.log(`WARN: ${rules - copied} reduced-motion rules have no copy (see the lines above)`);
   if (problems.length) {
