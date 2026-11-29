@@ -1,0 +1,7 @@
+# Scratch, caches and build output (on disk, never /tmp).
+.scratch/
+.out/
+node_modules/
+
+# Your own private text for the package check (see tests/package-check.py).
+tests/private-text.local

@@ -1,0 +1,102 @@
+/*
+ * Lite mode extras (legacy/LITE-MODE.md): effects upstream's reduced-motion
+ * paths do not cover. Every rule is under html.legacy-lite, which
+ * legacy/lite/lite-prelude.js sets, so without lite nothing here applies.
+ * Motion and effects only: no rule changes layout, size or what is shown.
+ * Plain selectors (no :is/:where), as Chromium 63 parses them.
+ *
+ * Left alone on purpose:
+ * - Masks (hero shades, row edges, art fades). Many sit on solid
+ *   bg-[--background] layers: without the mask they become opaque blocks that
+ *   cover the artwork, which changes what is shown.
+ * - Large blurs: the item page's art wash (blur-3xl) and the servers page
+ *   (blur-2xl) are still pictures drawn once; without the blur a sharp picture
+ *   sits behind text. The spoiler blur (html[data-blur-spoilers]) hides
+ *   content and must stay.
+ * - Transitions in general: the hero backdrop and the player cover wait for
+ *   transitionend/animationend (components/media/hero.tsx,
+ *   features/player/cover.tsx); stopping theirs would leave layers stuck.
+ */
+
+/*
+ * Glass bars (TV rail, top tabs): no backdrop blur, and upstream's own solid
+ * look instead (.glass-surface[data-surface='solid'] uses var(--background)).
+ * backdrop-filter is native from Chrome 76, so this matters on Tizen 6.0
+ * (Chromium 76) and up; !important beats the liquid look's inline style
+ * (components/shell/glass-surface.tsx). The grain image is an SVG filter
+ * texture, also dropped.
+ */
+html.legacy-lite .glass-surface:not([data-surface='solid']) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background-color: var(--background);
+  background-image: none;
+}
+
+/*
+ * Menus and panels in the art-glass look (styles.css, html[data-art-glass]):
+ * same as the glass bars. The list is upstream's, written out.
+ */
+html.legacy-lite[data-art-wash][data-art-glass]:not(.playing) .UI-Popover__root,
+html.legacy-lite[data-art-wash][data-art-glass]:not(.playing) .UI-DropdownMenu__root,
+html.legacy-lite[data-art-wash][data-art-glass]:not(.playing) .UI-DropdownMenu__subContent,
+html.legacy-lite[data-art-wash][data-art-glass]:not(.playing) .UI-ContextMenu__root,
+html.legacy-lite[data-art-wash][data-art-glass]:not(.playing) .UI-Select__content,
+html.legacy-lite[data-art-wash][data-art-glass]:not(.playing) .UI-Tooltip__root,
+html.legacy-lite[data-art-wash][data-art-glass]:not(.playing) .UI-Modal__content,
+html.legacy-lite[data-art-wash][data-art-glass]:not(.playing) .UI-Drawer__content,
+html.legacy-lite[data-art-wash][data-art-glass]:not(.playing) [data-ui='settings-card-body'],
+html.legacy-lite[data-art-wash][data-art-glass]:not(.playing) [data-ui='settings-tab-group'],
+html.legacy-lite[data-art-wash][data-art-glass]:not(.playing) [data-ui='pill-tabs'] {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: var(--background);
+  background-image: none;
+}
+
+/*
+ * Tailwind backdrop-blur utilities (history bar, unreachable notice, subtitle
+ * sync, remote sheet, toasts): no blur. These already have their own
+ * near-solid background (bg-gray-950/90, bg-black/80, ...), kept as is.
+ */
+html.legacy-lite .backdrop-blur,
+html.legacy-lite .backdrop-blur-sm,
+html.legacy-lite .backdrop-blur-\[1px\],
+html.legacy-lite .group.toaster .group-\[\.toaster\]\:backdrop-blur-sm {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/*
+ * Focus moves on cards: the picture's scale and the shade or play overlay
+ * inside a card's focus frame change at once, on focus and on blur, instead
+ * of over 250 ms (components/media/cards.tsx). The scale itself stays.
+ */
+html.legacy-lite [data-focus-frame] > * {
+  transition-duration: 0s;
+  transition-delay: 0s;
+}
+
+/*
+ * The focused element (and its ::before/::after rings) takes its focus look at
+ * once: colour, background and outline changes on focus are not animated.
+ * :focus, as a TV only has key focus and Chromium 63 lacks the focus-visible pseudo-class.
+ */
+html.legacy-lite :focus,
+html.legacy-lite :focus::before,
+html.legacy-lite :focus::after {
+  transition-duration: 0s;
+  transition-delay: 0s;
+}
+
+/*
+ * Toasts: sonner's own reduced-motion rule, which it adds at runtime from JS
+ * (@media (prefers-reduced-motion) in its injected <style>), so the build step
+ * never sees it. Copied as sonner writes it.
+ */
+html.legacy-lite .sonner-loading-bar,
+html.legacy-lite [data-sonner-toast],
+html.legacy-lite [data-sonner-toast] > * {
+  transition: none !important;
+  animation: none !important;
+}

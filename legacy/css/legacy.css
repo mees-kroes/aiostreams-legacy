@@ -1,0 +1,11 @@
+/* Overrides for Chromium 63, appended after the app's own CSS (so they win at equal specificity).
+   Generated stand-ins live in legacy/css/lower.ts; only what no rule rewrite can reach is here. */
+
+/* app.tsx gives the toaster `calc(24px + env(safe-area-inset-top))` as its top offset, which is
+   invalid before Chrome 69 (env()), so toasts lost their place. sonner adds its own rules later
+   in the page, hence the extra `html` for weight. */
+@supports not (top: env(safe-area-inset-top)) {
+  html [data-sonner-toaster][data-y-position='top'] {
+    top: 24px;
+  }
+}

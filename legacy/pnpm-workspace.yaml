@@ -1,0 +1,6 @@
+# Its own pnpm root, so the overlay's packages never touch upstream's lockfile.
+packages: []
+
+allowBuilds:
+  # Its postinstall only prints a message.
+  core-js: false

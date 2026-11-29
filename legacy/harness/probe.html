@@ -1,0 +1,103 @@
+<!doctype html>
+<!-- Feature probe: logs which features the browser lacks, one console line each.
+     Run: /home/user/tools/chromium-63/bin/chromium63-check --wait 3 file:///home/user/projects/aiostreams-legacy/legacy/harness/probe.html -->
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <title>probe</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      (function () {
+        var missing = [];
+        function api(name, present) {
+          if (!present) missing.push('JS ' + name);
+        }
+        function css(property, value) {
+          if (!CSS.supports(property, value)) missing.push('CSS ' + property + ': ' + value);
+        }
+        function selector(text) {
+          try {
+            document.querySelector(text);
+          } catch (e) {
+            missing.push('selector ' + text + ' (querySelector throws)');
+          }
+        }
+        function regex(source, flags) {
+          try {
+            new RegExp(source, flags);
+          } catch (e) {
+            missing.push('regex /' + source + '/' + flags);
+          }
+        }
+        api('ResizeObserver', typeof ResizeObserver !== 'undefined');
+        api('AbortController', typeof AbortController !== 'undefined');
+        api('BigInt', typeof BigInt !== 'undefined');
+        api('globalThis', typeof globalThis !== 'undefined');
+        api('Array.prototype.flat', !!Array.prototype.flat);
+        api('Object.fromEntries', !!Object.fromEntries);
+        api('String.prototype.replaceAll', !!String.prototype.replaceAll);
+        api('Promise.prototype.finally', !!Promise.prototype.finally);
+        api('Promise.allSettled', !!Promise.allSettled);
+        api('structuredClone', typeof structuredClone !== 'undefined');
+        api('queueMicrotask', typeof queueMicrotask !== 'undefined');
+        api('IntersectionObserver', typeof IntersectionObserver !== 'undefined');
+        api('Intl.RelativeTimeFormat', !!Intl.RelativeTimeFormat);
+        api('Intl.ListFormat', !!Intl.ListFormat);
+        api('Intl.DisplayNames', !!Intl.DisplayNames);
+        api('Intl.Segmenter', !!Intl.Segmenter);
+        api('Intl.PluralRules', !!Intl.PluralRules);
+        api('HTMLImageElement.prototype.decode', !!HTMLImageElement.prototype.decode);
+        api('Element.prototype.toggleAttribute', !!Element.prototype.toggleAttribute);
+        api('Element.prototype.getAnimations', !!Element.prototype.getAnimations);
+        api('Element.prototype.animate', !!Element.prototype.animate);
+        api('Element.prototype.scrollIntoView options', 'scrollBehavior' in document.documentElement.style);
+        api('Element.prototype.replaceChildren', !!Element.prototype.replaceChildren);
+        api('Element.prototype.closest', !!Element.prototype.closest);
+        api('PointerEvent', typeof PointerEvent !== 'undefined');
+        api('TextEncoder', typeof TextEncoder !== 'undefined');
+        api('crypto.subtle', !!(window.crypto && crypto.subtle));
+        api('crypto.randomUUID', !!(window.crypto && crypto.randomUUID));
+        api('fetch', typeof fetch !== 'undefined');
+        api('Symbol.asyncIterator', typeof Symbol.asyncIterator !== 'undefined');
+        regex('\\p{L}', 'u');
+        regex('(?<a>b)', '');
+        regex('(?<=a)b', '');
+        regex('.', 's');
+        css('color', 'rgb(1 2 3 / 0.5)');
+        css('color', 'rgba(1, 2, 3, 0.5)');
+        css('color', '#11223344');
+        css('gap', '1px');
+        css('row-gap', '1px');
+        css('aspect-ratio', '1 / 1');
+        css('inset', '0');
+        css('width', 'min(1px, 2px)');
+        css('width', 'clamp(1px, 2px, 3px)');
+        css('backdrop-filter', 'blur(1px)');
+        css('-webkit-backdrop-filter', 'blur(1px)');
+        css('display', 'contents');
+        css('height', '1dvh');
+        css('position', 'sticky');
+        css('object-fit', 'cover');
+        css('overflow', 'clip');
+        css('overscroll-behavior', 'contain');
+        css('scroll-snap-type', 'x mandatory');
+        css('translate', '1px');
+        css('scale', '1');
+        css('mask-image', 'none');
+        css('-webkit-mask-image', 'none');
+        css('place-items', 'center');
+        selector(':focus-visible');
+        selector(':focus-within');
+        selector(':is(div)');
+        selector(':where(div)');
+        selector(':has(div)');
+        selector(':not(div, span)');
+        console.log('MISSING ' + missing.length);
+        for (var i = 0; i < missing.length; i++) console.log('missing: ' + missing[i]);
+        document.getElementById('root').textContent = 'done';
+      })();
+    </script>
+  </body>
+</html>
