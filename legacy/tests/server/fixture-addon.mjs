@@ -1,5 +1,7 @@
-// A tiny Stremio-style addon for the walk: a few made-up movies with posters and
-// two streams each, so the app's screens are not empty. Test only, no real titles,
+// A tiny Stremio-style addon for the walk: made-up movies with posters and two
+// streams each, so the app's screens are not empty, and one made-up series. The
+// rows hold 24 titles and the series' season 12 episodes, more than the TV shows
+// at once, so the walks can test sideways scrolling. Test only, no real titles,
 // nothing leaves 127.0.0.1. The stream URLs point back here and answer an empty
 // video/mp4 (the app probes them first); the harness AVPlay stub never plays
 // them, it only records the calls.
@@ -17,7 +19,32 @@ const MOVIES = [
   { n: 4, name: 'Fixture Four', year: 2004, color: [210, 160, 40] },
   { n: 5, name: 'Fixture Five', year: 2005, color: [150, 70, 190] },
   { n: 6, name: 'Fixture Six', year: 2006, color: [40, 170, 180] },
+  ...extraMovies(7, 24),
 ];
+
+/** Movies `from`..`to`, each a different colour, so a row is long enough to scroll. */
+function extraMovies(from, to) {
+  const movies = [];
+  for (let n = from; n <= to; n++) {
+    const shade = (n * 37) % 180;
+    movies.push({
+      n,
+      name: `Fixture Movie ${n}`,
+      year: 2000 + n,
+      color: [60 + shade, 220 - shade, 90 + ((n * 53) % 140)],
+    });
+  }
+  return movies;
+}
+
+const SERIES_ID = `${ID_PREFIX}-show:1`;
+const SERIES_NAME = 'Fixture Series';
+const EPISODES = 12;
+const SERIES_COLOR = [90, 120, 170];
+
+function episodeId(episode) {
+  return `${SERIES_ID}:1:${episode}`;
+}
 
 function movieId(movie) {
   return `${ID_PREFIX}:${movie.n}`;
@@ -30,11 +57,16 @@ function manifest() {
     name: 'Walk Fixture',
     description: 'Made-up titles for the legacy TV walk test.',
     resources: ['catalog', 'meta', 'stream'],
-    types: ['movie'],
+    types: ['movie', 'series'],
     idPrefixes: [ID_PREFIX],
     catalogs: [
       { type: 'movie', id: 'fixture-movies', name: 'Fixture Movies' },
       { type: 'movie', id: 'fixture-picks', name: 'Fixture Picks' },
+      { type: 'series', id: 'fixture-series', name: 'Fixture Shows' },
+      // More rows than fit on screen, so moving down them scrolls the page.
+      { type: 'movie', id: 'fixture-odd', name: 'Fixture Odd Ones' },
+      { type: 'movie', id: 'fixture-even', name: 'Fixture Even Ones' },
+      { type: 'movie', id: 'fixture-mixed', name: 'Fixture Mixed' },
     ],
   };
 }
@@ -52,6 +84,55 @@ function metaPreview(base, movie) {
     genres: ['Test'],
     runtime: '90 min',
   };
+}
+
+function seriesPreview(base) {
+  return {
+    id: SERIES_ID,
+    type: 'series',
+    name: SERIES_NAME,
+    year: 2020,
+    releaseInfo: '2020-',
+    poster: `${base}/poster/series.png`,
+    background: `${base}/background/series.png`,
+    description: `${SERIES_NAME} is a made-up show used to test the TV app.`,
+    genres: ['Test'],
+  };
+}
+
+/** One season of EPISODES episodes, all aired (a week apart, in 2020). */
+function seriesMeta(base) {
+  const videos = [];
+  for (let episode = 1; episode <= EPISODES; episode++) {
+    const day = new Date(Date.UTC(2020, 0, 1 + 7 * (episode - 1)));
+    videos.push({
+      id: episodeId(episode),
+      title: `Fixture Episode ${episode}`,
+      season: 1,
+      episode,
+      released: day.toISOString(),
+      thumbnail: `${base}/thumb/${episode}.png`,
+      overview: `Episode ${episode} of a made-up show.`,
+    });
+  }
+  return { ...seriesPreview(base), videos };
+}
+
+function episodeStreams(base, id) {
+  const match = id.match(/:1:(\d+)$/);
+  const episode = match ? Number(match[1]) : 0;
+  if (id !== episodeId(episode)) return [];
+  return [
+    {
+      name: 'Fixture\n1080p',
+      title: `${SERIES_NAME} S01E${String(episode).padStart(2, '0')} 1080p WEB-DL\n1.2 GB`,
+      url: `${base}/video/series-${episode}-1080p.mp4`,
+      behaviorHints: {
+        filename: `Fixture.Series.S01E${String(episode).padStart(2, '0')}.1080p.WEB-DL.mp4`,
+        videoSize: 1288490188,
+      },
+    },
+  ];
 }
 
 function streams(base, movie) {
@@ -105,9 +186,25 @@ function sendJson(res, body) {
   res.end(JSON.stringify(body));
 }
 
+function sendPng(res, png) {
+  res.writeHead(200, { 'Content-Type': 'image/png', 'Access-Control-Allow-Origin': '*' });
+  res.end(png);
+}
+
 function sendStatus(res, status) {
   res.writeHead(status, { 'Content-Type': 'text/plain' });
   res.end(String(status));
+}
+
+/** The extra rows' titles: odd, even, or every third title first. */
+function moreRow(path) {
+  if (path.startsWith('/catalog/movie/fixture-odd'))
+    return MOVIES.filter((movie) => movie.n % 2 === 1);
+  if (path.startsWith('/catalog/movie/fixture-even'))
+    return MOVIES.filter((movie) => movie.n % 2 === 0);
+  if (path.startsWith('/catalog/movie/fixture-mixed'))
+    return MOVIES.slice().sort((a, b) => (a.n % 3) - (b.n % 3) || a.n - b.n);
+  return null;
 }
 
 function movieFromId(id) {
@@ -134,6 +231,14 @@ function handle(base, req, res) {
     const picks = MOVIES.slice().reverse();
     return sendJson(res, { metas: picks.map((movie) => metaPreview(base, movie)) });
   }
+  const more = moreRow(path);
+  if (more) return sendJson(res, { metas: more.map((movie) => metaPreview(base, movie)) });
+  if (path.startsWith('/catalog/series/fixture-series'))
+    return sendJson(res, { metas: [seriesPreview(base)] });
+  if (path === `/meta/series/${SERIES_ID}.json`)
+    return sendJson(res, { meta: seriesMeta(base) });
+  const episodeStream = path.match(/^\/stream\/series\/([^/]+)\.json$/);
+  if (episodeStream) return sendJson(res, { streams: episodeStreams(base, episodeStream[1]) });
 
   const meta = path.match(/^\/meta\/movie\/([^/]+)\.json$/);
   if (meta) {
@@ -145,6 +250,18 @@ function handle(base, req, res) {
     const movie = movieFromId(stream[1]);
     return sendJson(res, { streams: movie ? streams(base, movie) : [] });
   }
+  const seriesImage = path.match(/^\/(poster|background)\/series\.png$/);
+  if (seriesImage) {
+    const [width, height] = seriesImage[1] === 'poster' ? [300, 450] : [640, 360];
+    return sendPng(res, solidPng(width, height, SERIES_COLOR));
+  }
+  const thumb = path.match(/^\/thumb\/(\d+)\.png$/);
+  if (thumb) {
+    const episode = Number(thumb[1]);
+    if (episode < 1 || episode > EPISODES) return sendStatus(res, 404);
+    const shade = (episode * 19) % 160;
+    return sendPng(res, solidPng(320, 180, [70 + shade, 100, 230 - shade]));
+  }
   const image = path.match(/^\/(poster|background)\/(\d+)\.png$/);
   if (image) {
     const movie = MOVIES.find((m) => m.n === Number(image[2]));
@@ -153,7 +270,7 @@ function handle(base, req, res) {
     res.writeHead(200, { 'Content-Type': 'image/png', 'Access-Control-Allow-Origin': '*' });
     return res.end(solidPng(width, height, movie.color));
   }
-  if (/^\/video\/\d+-(1080p|720p)\.mp4$/.test(path)) {
+  if (/^\/video\/(\d+|series-\d+)-(1080p|720p)\.mp4$/.test(path)) {
     res.writeHead(200, { ...CORS, 'Content-Type': 'video/mp4', 'Content-Length': 0 });
     return res.end();
   }

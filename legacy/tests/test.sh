@@ -6,6 +6,9 @@
 #            uncaught error and #root gets children
 #   walk     the remote-key walk (walk.sh) reaches every step, no uncaught errors,
 #            focus moves when keys are pressed
+#   scroll   the scroll walk (walk.sh --walk scroll, scroll.py), lite on and off: a home
+#            row never moves back on Right presses and keeps focus on screen, Down through
+#            the home rows keeps focus on screen, the 12th episode of a season is reachable
 #   package  the unsigned .wgt holds config.xml and index.html and no harness stub,
 #            test files or private text
 #
@@ -99,6 +102,15 @@ test_walk() {
   fi
 }
 
+test_scroll() {
+  echo "== scroll: rows and the page follow focus in Chromium 63, lite on and off"
+  if "$TESTS_DIR/walk.sh" "$STAGED" --browser 63 --viewport "$TV_VIEWPORT" --walk scroll; then
+    result PASS scroll
+  else
+    result FAIL scroll
+  fi
+}
+
 test_package() {
   echo "== package: the unsigned .wgt"
   local wgt
@@ -119,6 +131,7 @@ test_unit
 test_static
 test_boot
 test_walk
+test_scroll
 test_package
 
 echo "== summary"

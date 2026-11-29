@@ -35,7 +35,10 @@ that made each one unnecessary.
     render (theme and background code); without it React unmounts the root.
   - `focus({ preventScroll })`, native from Chrome 64. The remote-key focus code
     (`lib/input/focus.ts`) scrolls rows itself; without this the engine scrolls as well and rows
-    jump. Saves and restores the scroll positions of the element's ancestors and the window.
+    jump. Saves and restores the scroll positions of the element's ancestors and the window, but
+    keeps what focus handlers scroll on purpose (a TV row moving to its focused card,
+    `media-row.tsx`): Chromium 63 scrolls into view before those handlers run, so the positions
+    are also taken as they start and end. Restoring everything kept rows at their start.
 - `30-abort.js`
   - `AbortController` / `AbortSignal`, native from Chrome 66. Used in effects at start; without
     it React unmounts the root. Has `abort(reason)`, `aborted`, `reason`, `onabort`,

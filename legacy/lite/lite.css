@@ -2,7 +2,8 @@
  * Lite mode extras (legacy/LITE-MODE.md): effects upstream's reduced-motion
  * paths do not cover. Every rule is under html.legacy-lite, which
  * legacy/lite/lite-prelude.js sets, so without lite nothing here applies.
- * Motion and effects only: no rule changes layout, size or what is shown.
+ * Motion and effects only: no rule changes layout, size or what is shown,
+ * except the last one, which shows what an animation would end with.
  * Plain selectors (no :is/:where), as Chromium 63 parses them.
  *
  * Left alone on purpose:
@@ -99,4 +100,17 @@ html.legacy-lite [data-sonner-toast],
 html.legacy-lite [data-sonner-toast] > * {
   transition: none !important;
   animation: none !important;
+}
+
+/*
+ * A card opened in its row (components/media/card-preview.tsx, openSlide):
+ * the animated path fades the card's poster out over the opened details
+ * (opacity 1 -> 0, fill: forwards). With reduced motion it returns before
+ * that, so the poster stayed over the left part of the details. Lite turns
+ * reduced motion on, so here the poster goes at once: what the animated
+ * path ends with, without the fade. Closing removes data-open, so the poster
+ * shows again as the animated path's does.
+ */
+html.legacy-lite [data-ui='media-row-item'][data-open] [data-ui='open-card-poster'] {
+  opacity: 0;
 }
