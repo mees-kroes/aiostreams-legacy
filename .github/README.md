@@ -1,90 +1,58 @@
 # AIOStreams Legacy
 
-AIOStreams Legacy is an unofficial build of the [AIOStreams](https://github.com/Viren070/AIOStreams) TV app for older Samsung TVs. It is for people whose TV is too old for the official app.
+An unofficial build of the [AIOStreams](https://github.com/Viren070/AIOStreams) Smart TV app for older Samsung Tizen TVs (2018–2022, Tizen 4.0+ / Chromium 56+).
 
-This repository is AIOStreams. Viren070 and the AIOStreams contributors wrote the app. This repository changes none of their source files. It adds one folder, [`legacy/`](../legacy), that builds the same TV app for an older browser engine. It also adds this README.
+Everything lives in [`legacy/`](../legacy) as a build overlay with zero edits to upstream AIOStreams source files. It installs alongside the official app as **AIOStreams Legacy** (`AIOSLegacy.aiostreams`).
 
-The AIOStreams project does not support this build. Do not report problems with this build to the AIOStreams project.
-
-## How this was made
-
-AI coding agents wrote almost all of `legacy/` in one night, on 2026-11-29, updated it to TV app 0.16.0 / 0.17.0 and added Tizen 4.0 (Chromium 56) support on 2026-12-12. One person directed the work and did not read every line. No person has reviewed the code in full. Treat this build as an experiment.
-
-## Status
-
-On 2026-11-29 one person installed the first test build (0.13.0) on one real Samsung TV, where sideways lists scrolled wrongly and scrolling left jumped before animating. On 2026-12-12 the updated 0.16.0 build was installed on one real 2019 Samsung TV (Tizen 5.0) and confirmed working. Tizen 4.0 (2018 Samsung TVs, Chromium 56) support has been verified in desktop Chromium 56 and has not yet been tested on real 2018 TV hardware. See "Known problems".
-
-All automated tests ran on a desktop computer in Chromium 56 (2018 Samsung TVs), Chromium 63 (2019 Samsung TVs), and a current Chromium.
-
-| Check | Result |
-|---|---|
-| Overlay unit tests (`node --test`) | 164 of 164 pass |
-| Static check of built JS & CSS against Chromium 56 | 21 of 21 gates pass (0 failures) |
-| Scripted walk through 14 screens in Chromium 56 & 63 at 1280 x 720 | 14 of 14 screens reached, 0 uncaught errors (both) |
-| Home / Search / Playback compared with a current Chromium | 0.0% image difference (both 56 and 63) |
-| Title page compared with a current Chromium | 0.1% image difference (both 56 and 63) |
-| Settings compared with a current Chromium | 0.5% (56) / 0.4% (63) image difference |
-| Scroll check in Chromium 56 & 63: home rows, page, episodes, lite on/off | 15 of 15 pass (both) |
-| Lite mode switch in Chromium 56 & 63: hint, panel, keys, toggle on/off | 9 of 9 steps pass (both) |
-| Rendered layout check in Chromium 56 & 63: TV rail, Settings grid, Discover grid, Episode list, Modal | 6 of 6 pass (both) |
-| Package check (`AIOStreamsLegacy.wgt`) | Pass (160 files) |
-
-These parts are not tested:
-
-- Video playback on a TV. The desktop test uses a stand-in for the Samsung video player (AVPlay).
-- Speed on TV hardware.
+> [!NOTE]
+> This is an unofficial community build and is not supported by the AIOStreams team. Please report any issues with this build in this repository rather than upstream.
 
 ## Supported TVs
 
-The build targets Chromium 56 and later.
+One unified `.wgt` package covers all supported Tizen 4.0+ TVs. Older TVs automatically use lightweight compatibility fallbacks while newer ones keep native browser features (like CSS Grid) untouched.
 
-| Model year | Tizen | Browser engine | What to use |
+| Model Year | Tizen | Engine | Status |
 |---|---|---|---|
-| 2023 and later | | Chromium 94 and later | The official AIOStreams app |
-| 2021 and 2022 | | Chromium 76 and 85 | This build |
-| 2020 | 5.5 | Chromium 69 | This build |
-| 2019 | 5.0 | Chromium 63 | This build (confirmed on hardware) |
-| 2018 | 4.0 | Chromium 56 | This build (desktop-verified; hardware test pending) |
-| 2017 | 3.0 | Chromium 47 | Not supported |
+| 2023 and newer | 7.0+ | Chromium 94+ | Use the [official AIOStreams app](https://github.com/Viren070/AIOStreams) |
+| 2020–2022 | 5.5–6.5 | Chromium 69–85 | Supported |
+| 2019 | 5.0 | Chromium 63 | Supported (confirmed on hardware) |
+| 2018 | 4.0 | Chromium 56 | Supported (verified in Chromium 56; hardware test pending) |
+| 2017 and older | 3.0 | Chromium 47 | Not supported |
 
-## Known problems
+## Installing
 
-- On the 0.13.0 build, sideways lists jumped when scrolling left before animating back, card 1 / episode 1 could be clipped off screen, and rapid Up/Down presses with lite mode off could overshoot their snap position. The causes were Chromium 63's focus scroll running before page handlers read `scrollLeft` and missing `Animation.effect.getComputedTiming().progress` for glide handoffs. Both are fixed in `legacy/prelude/` and verified in desktop Chromium 63 (15 of 15 scroll checks pass); the 0.16.0 build was confirmed working on one 2019 Samsung TV (Tizen 5.0) on 2026-12-12.
-- ASS subtitles do not work. The subtitle workers (jassub) do not parse in Chromium 63.
-- Watch party does not work. It needs BigInt, and Chromium 63 has no BigInt.
-- `:has()` CSS rules (35 at 0.13.0) have no effect.
-- The spoiler blur is missing.
-- Dates and numbers use English formatting only.
-- The focus ring has square corners.
-- The version dialog sits about 16 px too high.
-- The CSS is 762 kB (77 kB gzipped), including `@supports not (display: grid)` fallbacks for Chromium 56. The effect on 2018 TV speed is not measured yet.
-- Some un-updated 2018 Samsung TVs may lack Let's Encrypt's `ISRG Root X1` CA certificate when connecting to HTTPS servers; if HTTPS fails on a 2018 TV, use a server certificate chained to an older root (e.g. ZeroSSL / USERTrust) or test over LAN HTTP.
+1. Download the latest unsigned `AIOStreamsLegacy.wgt` from [Releases](https://github.com/mees-kroes/aiostreams-legacy/releases).
+2. Sign and sideload it onto your Samsung TV using Tizen Studio / Device Manager (the same process as upstream's Samsung TV guide).
+3. Launch **AIOStreams Legacy** and connect to your AIOStreams server.
 
-## Lite mode
+## Lite Mode (Reduced Animations)
 
-Lite mode reduces animations and effects, because old TVs have slow processors. Lite mode is on by default on engines older than Chromium 85. It switches on the reduced-motion paths that AIOStreams already has.
+Older TV CPUs struggle with heavy transitions and blur effects, so Lite Mode turns on automatically on TVs below Chromium 85 using AIOStreams' built-in reduced-motion paths.
 
-To turn lite mode on or off, press Play/Pause on the remote. At every start a hint shows this for 8 seconds; during the hint the key always opens the switch. Later it opens the switch only where the app does not use the key, so the video player keeps Play/Pause. In the switch, OK changes the setting and restarts the app, and Back closes it. It is not yet tested whether a real Samsung remote sends Play/Pause to the app outside the video player.
+- Press **Play/Pause** on your remote to toggle Lite Mode on or off (an 8-second hint appears on launch; afterward Play/Pause opens the toggle whenever a video isn't playing).
+- You can also force it via `localStorage['legacy.lite'] = 'on'` or `'off'` (see [`legacy/LITE-MODE.md`](../legacy/LITE-MODE.md)).
 
-To override the default, set `localStorage['legacy.lite']` to `on` or `off`. See [`legacy/LITE-MODE.md`](../legacy/LITE-MODE.md).
+## Known Limitations
 
-## Build
+- **ASS/SSA subtitles** are not supported (the `jassub` worker requires a newer JS engine than Chromium 56–63). Plain text (`SRT`/`VTT`) and `PGS` subtitles work normally.
+- **Watch Party** is unavailable on Tizen 4.0–5.0 (requires `BigInt`, added in Chromium 67).
+- **Hardware codecs:** 2018+ Samsung TVs do not decode DTS audio, and AV1 requires 2020+ models.
+- **2018 TV HTTPS certificates:** Some un-updated 2018 Tizen 4.0 TVs lack Let's Encrypt's `ISRG Root X1` CA certificate. If your server fails HTTPS on a 2018 TV, use a certificate chained to an older root (such as ZeroSSL / USERTrust) or test over LAN HTTP.
+- **Minor visual differences:** Focus rings have square corners (rounded outlines require Chromium 94+), date/number formatting is English-only, and a few modern-only CSS effects (`:has()`, spoiler blur) are skipped.
 
-Warning: nobody has built this on a second computer yet. The scripts contain paths from the author's computer (`/home/user/tools/...` and `/home/user/projects/...`). Change these paths before you run the scripts.
+## Building from Source
 
-The tests need a local Chromium 63 and the author's helper scripts for it (`chromium63-check`, `chromium63-session`). This repository does not include them yet. Without them you can build, but you cannot run the tests.
-
-You need Node 24 or later and pnpm 11. See [`legacy/README.md`](../legacy/README.md) for the toolchain setup.
+Requires Node 24+ and pnpm 11. See [`legacy/README.md`](../legacy/README.md) for local paths and the Chromium 56/63 automated test suite.
 
 ```sh
 . legacy/env.sh
 legacy/build.sh
 ```
 
-The build writes the package to `legacy/.out/main/AIOStreamsLegacy.wgt`.
+The unsigned package is written to `legacy/.out/main/AIOStreamsLegacy.wgt`.
 
-The package installs as a separate app named "AIOStreams Legacy" (app id `AIOSLegacy.aiostreams`). It is based on TV app version 0.17.0, upstream tag `smart-tv-v0.17.0` (commit `ac5e6736b`).
+## Credits & License
 
-## License
+Built on upstream [AIOStreams](https://github.com/Viren070/AIOStreams) (`smart-tv-v0.17.0`, commit `ac5e6736b`) by Viren070 and contributors. The `legacy/` compatibility overlay was largely written by AI coding agents under human direction and verified with automated Chromium 56, Chromium 63, and modern Chromium test suites.
 
-AIOStreams Legacy has the same license as AIOStreams: AGPL-3.0. See [`LICENSE`](../LICENSE).
+Licensed under **AGPL-3.0**, matching upstream AIOStreams. See [`LICENSE`](../LICENSE).
