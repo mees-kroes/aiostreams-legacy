@@ -2074,7 +2074,7 @@ test('M56 DOMRect: negative dimensions have live getters and toJSON returns plai
   assert.equal(r.right, 45);
 
   const json = r.toJSON();
-  assert.deepEqual(json, {
+  assert.deepEqual({ ...json }, {
     x: 30,
     y: 20,
     width: 15,
@@ -2127,7 +2127,7 @@ test('M56 DOMRect trap (focus.ts:607): ClientRect and DOMRect pass instanceof DO
       ' }; })',
     page.context
   );
-  assert.deepEqual(check(el, el.getBoundingClientRect()), {
+  assert.deepEqual({ ...check(el, el.getBoundingClientRect()) }, {
     rectIsDomRect: true,
     constructedIsDomRect: true,
     elementIsDomRect: false,
@@ -2323,7 +2323,7 @@ test('M56 scrollIntoView error-propagation witness: invalid receiver or throwing
   item._boxOffset = { x: 20, y: 50, width: 50, height: 40 };
   assert.throws(() => {
     page.window.Element.prototype.scrollIntoView.call(null, { block: 'nearest' });
-  }, TypeError);
+  }, { name: 'TypeError' });
   assert.throws(
     () => {
       item.scrollIntoView({
