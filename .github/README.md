@@ -12,7 +12,7 @@ AI coding agents (Claude) wrote almost all of `legacy/` in one night, on 2026-11
 
 ## Status
 
-On 2026-11-29 one person installed the first test build (0.13.0) on one real Samsung TV. The app starts and can be used there. Sideways lists scrolled wrongly on that TV, and scrolling left jumped before animating. The 0.16.0 update and scroll/motion fixes below have not been tried on a real TV yet. See "Known problems".
+On 2026-11-29 one person installed the first test build (0.13.0) on one real Samsung TV, where sideways lists scrolled wrongly and scrolling left jumped before animating. On 2026-12-12 the updated 0.16.0 build was installed on one real 2019 Samsung TV (Tizen 5.0) and confirmed working. Other TV models and years have not been tested on hardware yet. See "Known problems".
 
 All other tests ran on a desktop computer in Chromium 63 (the browser engine of 2019 Samsung TVs) and a current Chromium.
 
@@ -47,7 +47,7 @@ The build targets Chromium 63 and later.
 
 ## Known problems
 
-- On the TV (0.13.0 build), sideways lists jumped when scrolling left before animating back, card 1 / episode 1 could be clipped off screen, and rapid Up/Down presses with lite mode off could overshoot their snap position. The causes were Chromium 63's focus scroll running before page handlers read `scrollLeft` and missing `Animation.effect.getComputedTiming().progress` for glide handoffs. Both are fixed in `legacy/prelude/` and verified in desktop Chromium 63 (15 of 15 scroll checks pass). Not confirmed on a real TV yet.
+- On the 0.13.0 build, sideways lists jumped when scrolling left before animating back, card 1 / episode 1 could be clipped off screen, and rapid Up/Down presses with lite mode off could overshoot their snap position. The causes were Chromium 63's focus scroll running before page handlers read `scrollLeft` and missing `Animation.effect.getComputedTiming().progress` for glide handoffs. Both are fixed in `legacy/prelude/` and verified in desktop Chromium 63 (15 of 15 scroll checks pass); the 0.16.0 build was confirmed working on one 2019 Samsung TV (Tizen 5.0) on 2026-12-12.
 - ASS subtitles do not work. The subtitle workers (jassub) do not parse in Chromium 63.
 - Watch party does not work. It needs BigInt, and Chromium 63 has no BigInt.
 - `:has()` CSS rules (35 at 0.13.0) have no effect.
