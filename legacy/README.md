@@ -1,4 +1,4 @@
-# AIOStreams Legacy (Tizen 5.0 / Chromium 63 overlay)
+# AIOStreams Legacy (Tizen 4.0 / Chromium 56+ overlay)
 
 ## Toolchain (copy this first)
 
@@ -33,8 +33,8 @@ runs either when its `node_modules` is missing. Run heavy builds with `nice -n 1
 
 ## What this is
 
-The current upstream web app (`packages/web`) built for Samsung TVs from 2019 (Tizen 5.0,
-Chromium 63) up, as one package beside the official app. Everything lives here, as an overlay on
+The current upstream web app (`packages/web`) built for Samsung TVs from 2018 (Tizen 4.0,
+Chromium 56) up, as one package beside the official app. Everything lives here, as an overlay on
 unmodified upstream source: upstream moves fast, and every edited upstream file is a future merge
 conflict. Edits under `packages/` are a last resort, listed with the reason in
 `UPSTREAM-EDITS.md`.
@@ -43,19 +43,21 @@ conflict. Edits under `packages/` are a last resort, listed with the reason in
 
 Based on AIOStreams 2.39.0, TV app 0.16.0: upstream tag `smart-tv-v0.16.0` (commit `06bce837b`,
 2026-12-10), merged unchanged. Confirmed working on one real 2019 Samsung TV (Tizen 5.0) on
-2026-12-12; every automated result below is from desktop Chromium 63 and a current Chromium.
+2026-12-12; Tizen 4.0 (2018 TVs, Chromium 56.0.2924.0) support is verified in desktop Chromium 56,
+Chromium 63, and a current Chromium (hardware test on a 2018 Tizen 4.0 TV pending).
 
 Build, test, look:
 
 ```sh
 . legacy/env.sh
 nice -n 10 legacy/build.sh                      # -> legacy/.out/main (ends with the lite-mode check)
-legacy/tests/test.sh                            # unit, static, boot, walk, scroll, switch, package on legacy/.out/main
+legacy/tests/test.sh                            # unit, static, boot/walk/scroll/switch/layout on 56 & 63, package
 legacy/tests/walk.sh legacy/.out/main --browser modern   # the same walk in a current Chromium
-legacy/tests/compare.sh legacy/.out/main        # -> legacy/.out/main/shots/compare.html
+legacy/tests/compare.sh legacy/.out/main 56 modern --out legacy/.out/main/shots/compare-56-modern.html
+legacy/tests/compare.sh legacy/.out/main 63 modern --out legacy/.out/main/shots/compare-63-modern.html
 ```
 
-Every screenshot is taken by the browser session tools (`chromium63-session`, and
+Every screenshot is taken by the browser session tools (`chromium56-session`, `chromium63-session`, and
 `tests/modern-session.py`, the same code with a current Chromium) at the TV's CSS viewport,
 1280x720 (`packages/web/src/lib/tv.ts` sets `width=1280`; desktop Chromium ignores that meta tag,
 so the tools set the size with `--viewport`). The walk runs in a private network namespace
@@ -63,23 +65,29 @@ against a throwaway AIOStreams server from this repo with a fixture addon; it ne
 another server. Steps: first screen, server address, connect, sign in, profile pick, home, move
 focus, open a title (the first poster of the first row, the same in both browsers), version
 list, playback (fake AVPlay that plays a pretend 90-minute film), player controls, Back home,
-search, settings. Screenshots: `<out>/shots/63/`, `<out>/shots/modern/`. The grey "This plugin
-is not supported" box during playback is the desktop stand-in for the TV's video layer.
+search, settings. Screenshots: `<out>/shots/56/`, `<out>/shots/63/`, `<out>/shots/modern/`. The grey
+"This plugin is not supported" box during playback is the desktop stand-in for the TV's video layer.
 
-Two more walks sign in the same way (`walk.sh --walk scroll` and `--walk switch`, both in
-`test.sh`). The scroll check (`tests/scroll.py`) presses Right and Left along a long home row,
-Down and Up through the home rows (plus rapid Down with lite mode off), and Right and Left along
-a 12-episode row, with lite mode on and off, and checks that focus handlers never see
-engine-scrolled coordinates, that drawn positions never overshoot their target, and that focus
-stays on screen (15 of 15 checks pass in Chromium 63 and modern Chromium). The switch check (`tests/switch.py`)
-drives the lite mode switch in the app: the start hint, the panel on Play/Pause, keys held from
-the app while the panel is open, turning lite mode off and on with a restart, and Play/Pause
-left to the video player. Screenshots: `<out>/shots/scroll-63/`, `<out>/shots/switch-63/`
-(and `-modern`).
+Three more walks sign in the same way (`walk.sh --walk scroll`, `--walk switch`, and `--walk layout`,
+all in `test.sh` for both Chromium 56 and 63). The scroll check (`tests/scroll.py`) presses Right and
+Left along a long home row, Down and Up through the home rows (plus rapid Down with lite mode off),
+and Right and Left along a 12-episode row, with lite mode on and off (15 of 15 checks pass in
+Chromium 56 and 63). The switch check (`tests/switch.py`) drives the lite mode switch in the app
+(9 of 9 checks pass in Chromium 56 and 63). The layout check (`tests/layout.py`) verifies real
+rendered geometry for the docked TV rail (`:focus-within` expand/collapse), Settings 2-column grid,
+Discover multi-column CardGrid, EpisodeListItem thumbnail/title/synopsis alignment, and centered
+All Episodes modal (6 of 6 checks pass in Chromium 56 and 63).
 
-Works in Chromium 63 at 1280x720: all 14 walk steps, no uncaught errors. Home, the title page,
-the version list, the player controls, search and settings match the modern reference apart
-from the differences below.
+Works in both Chromium 56 and Chromium 63 at 1280x720: all 14 walk steps, 0 uncaught errors.
+Compared against modern Chromium, Chromium 56 matches at 0.0% diff on first-screen/home/search/playback/controls,
+0.1% on title/back-home, 0.4% on versions, and 0.5% on settings.
+
+Added for Tizen 4.0 / Chromium 56 (`js/index.ts`, `prelude/`, `css/grid.ts`, `css/legacy.css`):
+
+- Target lowered to `chrome >= 56` (`rsbuild.config.ts`) and `boot.js` threshold lowered to Chromium 56 / Tizen 4 (2018+).
+- Parse-time JS lowering for M56: `webgpu.ts` dynamic `import()` deferred behind a `'gpu' in navigator` + `Promise` guard, and `versions.ts` `/s` (`dotAll`) literal + `toRegExp()` dynamic `/s`/`(?s)` lowered to `[\s\S]`.
+- Feature-detected M56 prelude polyfills (zero overhead on M63+/Modern): `DOMRect` / `DOMRectReadOnly` / `ClientRect.prototype.{x,y,toJSON}` (`15-domrect.js`), `DOMTokenList.prototype.replace` (`20-dom.js`), `documentElement` scroll bridge + `Element`/`window` `scrollTo`/`scroll`/`scrollBy` + `scrollIntoView(options)` (`21-scroll.js`), live `[data-legacy-focus-within]` tracking (`22-focus-within.js` + M56-gated `60-selectors.js`), and `Intl.PluralRules` (`50-intl.js`).
+- CSS lowering for M56: 4/8-digit hex `#rgba`/`#rrggbbaa` -> `rgba()`/`transparent`, isolated `::-webkit-input-placeholder` and `[data-legacy-focus-within]` companion rules (with negated `:not(:focus-within)` strictly scoped to `html/:root[data-legacy-no-focus-within]`), `text-decoration` stand-ins, and a complete `@supports not (display: grid)` flexbox/float fallback (`css/grid.ts` + `css/legacy.css`) that Chromium 57+ ignores completely.
 
 Fixed for 0.16.0 (prelude, `js/NOTES.md`; unit tests in `prelude/prelude.test.mjs`):
 
@@ -119,12 +127,10 @@ Known gaps, left for later:
   model rather than upstream's negative `scrollLeft` model; untested on Chromium 63.
 - Watch party does not work on Chromium 63-66: BigInt math throws a clear TypeError instead of
   giving wrong numbers (`js/no-bigint-loader.cjs`).
-- `tests/test.sh` static check fails on known items: the jassub workers (newer syntax, BigInt)
-  and space-separated `rgb()` in JS strings and one CSS rule.
-- Speed on a real TV is unknown. The stylesheet is 707578 bytes (upstream 450207 at 0.13.0, not
-  measured again for 0.16.0); most of the growth is lightningcss's `:not(:lang(..))` chains for
-  logical properties (about 11600 `:lang()`), which could become `html:not([dir=rtl])` but that
-  changes specificity and needs a full LTR and RTL visual pass.
+- `tests/test.sh` static check passes all 21 M56 JS/CSS gates (jassub workers and core-js's dead
+  `to-big-int` helper are reported as `INFO`).
+- Speed on a real 2018 Tizen 4.0 TV is unknown (and older 2018 firmware trust stores may lack
+  Let's Encrypt's `ISRG Root X1` for HTTPS servers). The stylesheet is 762,492 bytes (77.2 kB gzipped).
 
 ## Commands
 
@@ -132,10 +138,10 @@ Known gaps, left for later:
 legacy/build.sh [out-dir]               # default legacy/.out/main
 legacy/check.sh [out-dir] [wait-s]      # Chromium 63 boot report at 1280x720, with a screenshot
 legacy/tests/test.sh [out-dir]          # the test set (see above)
-legacy/tests/walk.sh <out-dir> [--browser 63|modern] [--viewport WxH] [--walk main|scroll|switch]
-legacy/tests/compare.sh <out-dir>       # side-by-side page of two walks
+legacy/tests/walk.sh <out-dir> [--browser 56|63|modern] [--viewport WxH] [--walk main|scroll|switch|layout]
+legacy/tests/compare.sh <out-dir> [left right] [--out FILE]   # side-by-side page of two walks
 legacy/harness/reference.sh [out-dir]   # first-screen screenshot in a modern Chromium, 1280x720
-node legacy/harness/scan.mjs <folder>   # static scan for syntax and features M63 lacks
+node legacy/harness/scan.mjs <folder>   # static scan for syntax and features M56 lacks
 ```
 
 `build.sh` writes into the out-dir:
@@ -155,7 +161,7 @@ screenshot `<out-dir>/check/chromium63.png`, exit code 0 = PASS.
 ## Layout
 
 - `rsbuild.config.ts` - wrapper config. Imports upstream's `packages/web/rsbuild.config.ts`,
-  then adds: target `chrome >= 63`, core-js 3 usage polyfills (without `es.json.parse`), core-js
+  then adds: target `chrome >= 56`, core-js 3 usage polyfills (without `es.json.parse`), core-js
   itself excluded from compilation, the out-dir, the prelude and the extra stylesheet, and the
   two hook modules. Rsbuild runs with `packages/web` as its root, so upstream's relative paths,
   `postcss.config.js` and `tailwind.config.ts` apply unchanged.
@@ -164,12 +170,12 @@ screenshot `<out-dir>/check/chromium63.png`, exit code 0 = PASS.
   source, output...); `plugins` are added after upstream's.
 - `js/index.ts` - JS hooks (default export `LegacyHooks`).
 - `prelude/*.js` - plain scripts joined in name order into `legacy-prelude.js`, loaded before
-  the app bundle (after `boot.js`). Not compiled: write syntax M63 parses.
+  the app bundle (after `boot.js`). Not compiled: write syntax M56 parses.
 - `css/index.ts` - CSS hooks (default export `LegacyHooks`).
 - `css/legacy.css` - extra stylesheet, appended after the app's CSS through the app's own
   PostCSS pipeline (so css hooks apply to it).
 - `scripts/stage-tizen.mjs` - stages `<out>/tizen` and packs the `.wgt`: legacy `boot.js`
-  (too-old threshold Chromium 63 / Tizen 5, its error display kept), `config.xml` with package
+  (too-old threshold Chromium 56 / Tizen 4, its error display kept), `config.xml` with package
   id `AIOSLegacy`, app id `AIOSLegacy.aiostreams`, widget id `https://github.com/mees-kroes/aiostreams-legacy`, name
   "AIOStreams Legacy". It patches upstream text and stops when that text moves.
 - `harness/` - `serve.mjs` (static server on 127.0.0.1 that answers

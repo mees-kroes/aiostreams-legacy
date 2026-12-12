@@ -8,24 +8,26 @@ The AIOStreams project does not support this build. Do not report problems with 
 
 ## How this was made
 
-AI coding agents (Claude) wrote almost all of `legacy/` in one night, on 2026-11-29, and updated it to AIOStreams 2.39.0 / TV app 0.16.0 on 2026-12-12. One person directed the work and did not read every line. No person has reviewed the code in full. Treat this build as an experiment.
+AI coding agents wrote almost all of `legacy/` in one night, on 2026-11-29, updated it to AIOStreams 2.39.0 / TV app 0.16.0 on 2026-12-12, and added Tizen 4.0 (Chromium 56) support on 2026-12-12. One person directed the work and did not read every line. No person has reviewed the code in full. Treat this build as an experiment.
 
 ## Status
 
-On 2026-11-29 one person installed the first test build (0.13.0) on one real Samsung TV, where sideways lists scrolled wrongly and scrolling left jumped before animating. On 2026-12-12 the updated 0.16.0 build was installed on one real 2019 Samsung TV (Tizen 5.0) and confirmed working. Other TV models and years have not been tested on hardware yet. See "Known problems".
+On 2026-11-29 one person installed the first test build (0.13.0) on one real Samsung TV, where sideways lists scrolled wrongly and scrolling left jumped before animating. On 2026-12-12 the updated 0.16.0 build was installed on one real 2019 Samsung TV (Tizen 5.0) and confirmed working. Tizen 4.0 (2018 Samsung TVs, Chromium 56) support has been verified in desktop Chromium 56 and has not yet been tested on real 2018 TV hardware. See "Known problems".
 
-All other tests ran on a desktop computer in Chromium 63 (the browser engine of 2019 Samsung TVs) and a current Chromium.
+All automated tests ran on a desktop computer in Chromium 56 (2018 Samsung TVs), Chromium 63 (2019 Samsung TVs), and a current Chromium.
 
 | Check | Result |
 |---|---|
-| Overlay unit tests (`node --test`) | 97 of 97 pass |
-| Scripted walk through 14 screens in Chromium 63 at 1280 x 720 | 14 of 14 screens reached, 0 uncaught errors |
-| Home screen compared with a current Chromium | 0.0% image difference |
-| Title page compared with a current Chromium | 0.1% image difference |
-| Scroll check in Chromium 63: home rows (Right/Left), page (Down/Up, quick Down) and episodes (Right/Left), lite mode on and off | 15 of 15 pass (15 of 15 in current Chromium) |
-| Lite mode switch in the app in Chromium 63: hint, panel, keys, turning lite mode off and on | 9 of 9 steps pass |
+| Overlay unit tests (`node --test`) | 164 of 164 pass |
+| Static check of built JS & CSS against Chromium 56 | 21 of 21 gates pass (0 failures) |
+| Scripted walk through 14 screens in Chromium 56 & 63 at 1280 x 720 | 14 of 14 screens reached, 0 uncaught errors (both) |
+| Home / Search / Playback compared with a current Chromium | 0.0% image difference (both 56 and 63) |
+| Title page compared with a current Chromium | 0.1% image difference (both 56 and 63) |
+| Settings compared with a current Chromium | 0.5% (56) / 0.4% (63) image difference |
+| Scroll check in Chromium 56 & 63: home rows, page, episodes, lite on/off | 15 of 15 pass (both) |
+| Lite mode switch in Chromium 56 & 63: hint, panel, keys, toggle on/off | 9 of 9 steps pass (both) |
+| Rendered layout check in Chromium 56 & 63: TV rail, Settings grid, Discover grid, Episode list, Modal | 6 of 6 pass (both) |
 | Package check (`AIOStreamsLegacy.wgt`) | Pass (160 files) |
-| Static check of the built files | Fails on known items. See "Known problems". |
 
 These parts are not tested:
 
@@ -34,15 +36,15 @@ These parts are not tested:
 
 ## Supported TVs
 
-The build targets Chromium 63 and later.
+The build targets Chromium 56 and later.
 
 | Model year | Tizen | Browser engine | What to use |
 |---|---|---|---|
 | 2023 and later | | Chromium 94 and later | The official AIOStreams app |
 | 2021 and 2022 | | Chromium 76 and 85 | This build |
 | 2020 | 5.5 | Chromium 69 | This build |
-| 2019 | 5.0 | Chromium 63 | This build |
-| 2018 | 4.0 | Chromium 56 | Not supported |
+| 2019 | 5.0 | Chromium 63 | This build (confirmed on hardware) |
+| 2018 | 4.0 | Chromium 56 | This build (desktop-verified; hardware test pending) |
 | 2017 | 3.0 | Chromium 47 | Not supported |
 
 ## Known problems
@@ -55,7 +57,8 @@ The build targets Chromium 63 and later.
 - Dates and numbers use English formatting only.
 - The focus ring has square corners.
 - The version dialog sits about 16 px too high.
-- The CSS is 708 kB (about 57% larger than the 450 kB upstream build measured at 0.13.0). The effect on TV speed is not measured.
+- The CSS is 762 kB (77 kB gzipped), including `@supports not (display: grid)` fallbacks for Chromium 56. The effect on 2018 TV speed is not measured yet.
+- Some un-updated 2018 Samsung TVs may lack Let's Encrypt's `ISRG Root X1` CA certificate when connecting to HTTPS servers; if HTTPS fails on a 2018 TV, use a server certificate chained to an older root (e.g. ZeroSSL / USERTrust) or test over LAN HTTP.
 
 ## Lite mode
 
