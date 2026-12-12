@@ -4,8 +4,8 @@ An unofficial build of the [AIOStreams](https://github.com/Viren070/AIOStreams) 
 
 Everything lives in [`legacy/`](../legacy) as a build overlay with zero edits to upstream AIOStreams source files. It installs alongside the official app as **AIOStreams Legacy** (`AIOSLegacy.aiostreams`).
 
-> [!NOTE]
-> This is an unofficial community build and is not supported by the AIOStreams team. Please report any issues with this build in this repository rather than upstream.
+> [!CAUTION]
+> **Unofficial & AI-coded:** This build is not affiliated with or supported by the AIOStreams team (report issues here, not upstream). The entire [`legacy/`](../legacy) compatibility layer was **written by AI without human code review or supervision** — no human has audited every line. Treat it as experimental and use at your own risk.
 
 ## Supported TVs
 
@@ -21,7 +21,7 @@ One unified `.wgt` package covers all supported Tizen 4.0+ TVs. Older TVs automa
 
 ## Installing
 
-1. Download the latest unsigned `AIOStreamsLegacy.wgt` from [Releases](https://github.com/mees-kroes/aiostreams-legacy/releases).
+1. Download the latest unsigned `AIOStreamsLegacy.wgt` from [Releases](https://github.com/mees-kroes/aiostreams-tizen-legacy/releases).
 2. Sign and sideload it onto your Samsung TV using Tizen Studio / Device Manager (the same process as upstream's Samsung TV guide).
 3. Launch **AIOStreams Legacy** and connect to your AIOStreams server.
 
@@ -53,6 +53,6 @@ The unsigned package is written to `legacy/.out/main/AIOStreamsLegacy.wgt`.
 
 ## Credits & License
 
-Built on upstream [AIOStreams](https://github.com/Viren070/AIOStreams) (`smart-tv-v0.17.0`, commit `ac5e6736b`) by Viren070 and contributors. The `legacy/` compatibility overlay was largely written by AI coding agents under human direction and verified with automated Chromium 56, Chromium 63, and modern Chromium test suites.
+Built on upstream [AIOStreams](https://github.com/Viren070/AIOStreams) (`smart-tv-v0.17.0`, commit `ac5e6736b`) by Viren070 and contributors. The `legacy/` compatibility overlay was coded entirely by AI without human supervision or full code review, and verified with automated Chromium 56, Chromium 63, and modern Chromium test suites plus testing on real 2018 and 2019 Samsung TVs.
 
 Licensed under **AGPL-3.0**, matching upstream AIOStreams. See [`LICENSE`](../LICENSE).
