@@ -16,7 +16,7 @@ One unified `.wgt` package covers all supported Tizen 4.0+ TVs. Older TVs automa
 | 2023 and newer | 7.0+ | Chromium 94+ | Use the [official AIOStreams app](https://github.com/Viren070/AIOStreams) |
 | 2020–2022 | 5.5–6.5 | Chromium 69–85 | Supported |
 | 2019 | 5.0 | Chromium 63 | Supported (confirmed on hardware) |
-| 2018 | 4.0 | Chromium 56 | Supported (verified in Chromium 56; hardware test pending) |
+| 2018 | 4.0 | Chromium 56 | Supported (confirmed on hardware) |
 | 2017 and older | 3.0 | Chromium 47 | Not supported |
 
 ## Installing
