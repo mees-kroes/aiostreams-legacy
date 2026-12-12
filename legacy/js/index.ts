@@ -65,13 +65,38 @@ function pluginPropertyEscapeCheck(): RsbuildPlugin {
   };
 }
 
+/** Artwork worker calls Blob.prototype.arrayBuffer (Chrome 76); workers get no HTML prelude. */
+const ARTWORK_WORKER = /[\\/]packages[\\/]web[\\/]src[\\/]lib[\\/]artwork[\\/]worker\.ts$/;
+const WORKER_BLOB_ARRAY_BUFFER = `if (typeof Blob !== 'undefined' && Blob.prototype && !Blob.prototype.arrayBuffer) {
+  Blob.prototype.arrayBuffer = function arrayBuffer() {
+    var blob = this;
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      function failed() { reject(reader.error || new Error('Failed to read Blob as ArrayBuffer')); }
+      reader.onload = function () { resolve(reader.result); };
+      reader.onerror = failed;
+      reader.onabort = failed;
+      reader.readAsArrayBuffer(blob);
+    });
+  };
+}\n`;
+
+function pluginArtworkWorkerBlobArrayBuffer(): RsbuildPlugin {
+  return {
+    name: 'legacy:worker-blob-arraybuffer',
+    setup(api) {
+      api.transform({ test: ARTWORK_WORKER }, ({ code }) => WORKER_BLOB_ARRAY_BUFFER + code);
+    },
+  };
+}
+
 const jsHooks: LegacyHooks = {
   config: {
     source: {
       preEntry: [join(JS_DIR, 'resize-observer.ts')],
     },
   },
-  plugins: [pluginNoBigInt(), pluginPropertyEscapeCheck()],
+  plugins: [pluginNoBigInt(), pluginArtworkWorkerBlobArrayBuffer(), pluginPropertyEscapeCheck()],
 };
 
 export default jsHooks;

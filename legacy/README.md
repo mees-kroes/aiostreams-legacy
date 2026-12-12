@@ -39,7 +39,11 @@ unmodified upstream source: upstream moves fast, and every edited upstream file 
 conflict. Edits under `packages/` are a last resort, listed with the reason in
 `UPSTREAM-EDITS.md`.
 
-## Status (2026-11-29)
+## Status (2026-12-12)
+
+Based on AIOStreams 2.39.0, TV app 0.16.0: upstream tag `smart-tv-v0.16.0` (commit `06bce837b`,
+2026-12-10), merged unchanged. Every result below is from desktop Chromium 63 and a current
+Chromium; nothing in this update has been tried on a real TV yet.
 
 Build, test, look:
 
@@ -63,9 +67,11 @@ search, settings. Screenshots: `<out>/shots/63/`, `<out>/shots/modern/`. The gre
 is not supported" box during playback is the desktop stand-in for the TV's video layer.
 
 Two more walks sign in the same way (`walk.sh --walk scroll` and `--walk switch`, both in
-`test.sh`). The scroll check (`tests/scroll.py`) presses Right along a long home row, Down
-through the home rows and Right along a 12-episode row, with lite mode on and off, and checks
-that rows never jump back and that focus stays on screen. The switch check (`tests/switch.py`)
+`test.sh`). The scroll check (`tests/scroll.py`) presses Right and Left along a long home row,
+Down and Up through the home rows (plus rapid Down with lite mode off), and Right and Left along
+a 12-episode row, with lite mode on and off, and checks that focus handlers never see
+engine-scrolled coordinates, that drawn positions never overshoot their target, and that focus
+stays on screen (15 of 15 checks pass in Chromium 63 and modern Chromium). The switch check (`tests/switch.py`)
 drives the lite mode switch in the app: the start hint, the panel on Play/Pause, keys held from
 the app while the panel is open, turning lite mode off and on with a restart, and Play/Pause
 left to the video player. Screenshots: `<out>/shots/scroll-63/`, `<out>/shots/switch-63/`
@@ -74,6 +80,20 @@ left to the video player. Screenshots: `<out>/shots/scroll-63/`, `<out>/shots/sw
 Works in Chromium 63 at 1280x720: all 14 walk steps, no uncaught errors. Home, the title page,
 the version list, the player controls, search and settings match the modern reference apart
 from the differences below.
+
+Fixed for 0.16.0 (prelude, `js/NOTES.md`; unit tests in `prelude/prelude.test.mjs`):
+
+- Rows jumping on Left/Right/Up/Down: Chromium 63 scrolls a focused element into view before
+  `focus`/`focusin` fire, so the row handler (`media-row.tsx`) read the engine's scroll, not the
+  row's. The `focus({ preventScroll })` stand-in now puts every position back before the first
+  page handler runs and keeps whatever the handlers write, also a row moved back to
+  `scrollLeft = 0` on card 1 or episode 1.
+- Held Up/Down glide snapping: `glide.ts` reads `animation.effect.getComputedTiming().progress`,
+  and M63 animations have no `effect`. The prelude adds one that gives progress only (easing,
+  delay and fill applied); it is not a `KeyframeEffect`, so the glass surface still skips it.
+- `Blob.prototype.arrayBuffer` (Chrome 76), for the custom subtitle font upload in 0.16.0.
+- `style.insetInlineEnd` and the other `inset*` logical names (Chrome 87), for the account
+  menu's position; also on Chrome 69-86, which have the margin names but not these.
 
 Lite mode (`LITE-MODE.md`, `lite/`) is wired: on by default below Chromium 85,
 `localStorage['legacy.lite'] = 'off'` turns it off. Play/Pause on the remote opens its switch
@@ -91,18 +111,20 @@ Known differences on Chromium 63 (seen in the screenshots):
 Known gaps, left for later:
 
 - ASS subtitles: the jassub workers do not parse on Chromium 63, and workers get no prelude.
-- `:has()` rules (35) are dropped; spoiler blur (complex `:not()`) does not apply;
+- `:has()` rules are dropped (35 at 0.13.0); spoiler blur (complex `:not()`) does not apply;
   `display: contents` (Chrome 65) is a block box; the seek-bar preview's `clamp()` set from JS
   is ignored (Chrome 79).
 - Intl output is English only; the 12/24-hour setting is ignored (Chrome 73).
+- RTL horizontal scrolling (`ar`, `he`): Chromium below 85 uses the non-negative RTL `scrollLeft`
+  model rather than upstream's negative `scrollLeft` model; untested on Chromium 63.
 - Watch party does not work on Chromium 63-66: BigInt math throws a clear TypeError instead of
   giving wrong numbers (`js/no-bigint-loader.cjs`).
 - `tests/test.sh` static check fails on known items: the jassub workers (newer syntax, BigInt)
   and space-separated `rgb()` in JS strings and one CSS rule.
-- Speed on a real TV is unknown. The stylesheet is 704650 bytes (upstream 450207); most of the
-  growth is lightningcss's `:not(:lang(..))` chains for logical properties (about 11600
-  `:lang()`), which could become `html:not([dir=rtl])` but that changes specificity and needs a
-  full LTR and RTL visual pass.
+- Speed on a real TV is unknown. The stylesheet is 707578 bytes (upstream 450207 at 0.13.0, not
+  measured again for 0.16.0); most of the growth is lightningcss's `:not(:lang(..))` chains for
+  logical properties (about 11600 `:lang()`), which could become `html:not([dir=rtl])` but that
+  changes specificity and needs a full LTR and RTL visual pass.
 
 ## Commands
 

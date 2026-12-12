@@ -440,8 +440,11 @@ def probe_problems(probe):
     mark = probe.get("mark") if probe else None
     if not mark:
         return ["the focusin probe was not armed"]
+    found_list = probe.get("probes", [])
+    if not found_list:
+        return ["the focusin probe saw no focusin event during the press"]
     problems = []
-    for found in probe.get("probes", []):
+    for found in found_list:
         for i, (was, now) in enumerate(zip(mark["rows"], found["rows"])):
             if abs(now - was) > PROBE_TOLERANCE:
                 problems.append("at focusin row %d%s was at scrollLeft %.0f, before the press %.0f"
@@ -581,12 +584,14 @@ def check_rows_up(checks, lite, count):
 
 
 def check_quick_down(checks, lite, landings):
-    """Two quick Down presses, each scrolling during the other's eased jump, land row 4
-    where single presses do (`landings`: rows-down's focused card top per row)."""
+    """Three quick Down presses 0.12 s apart (overlapping in-flight glides across rows
+    2 -> 3 -> 4 -> 5, above the document bottom clamp) land row 5 where single presses do."""
     focus_first_row(checks)
     checks.press("Down")
     start = checks.focus_box()
     last_frame = checks.begin()
+    checks.walk.run("key Down")
+    checks.walk.run("wait %g" % QUICK_GAP)
     checks.walk.run("key Down")
     checks.walk.run("wait %g" % QUICK_GAP)
     checks.walk.run("key Down")
@@ -596,14 +601,14 @@ def check_quick_down(checks, lite, landings):
     place = checks.eval_json(SNAP_PLACE)
     checks.eval("window.__scrollRec.stop()")
     checks.shot("lite-%s-quick-down" % lite)
-    trace = [{"press": 1, "key": "Down Down", "frames": frames, "focus": box, "place": place}]
+    trace = [{"press": 1, "key": "Down x3", "frames": frames, "focus": box, "place": place}]
     problems = []
-    target = 3
-    if not start or start["rowIndex"] != target - 2:
-        problems.append("one Down from the top row left focus on row %s, not row %d"
-                        % (start["rowIndex"] + 1 if start else "-", target - 1))
+    target = 4
+    if not start or start["rowIndex"] != 1:
+        problems.append("one Down from the top row left focus on row %s, not row 2"
+                        % (start["rowIndex"] + 1 if start else "-"))
     elif not box or box["rowIndex"] != target:
-        problems.append("two quick Down presses moved focus to row %s, not row %d"
+        problems.append("three quick Down presses moved focus to row %s, not row %d"
                         % (box["rowIndex"] + 1 if box else "-", target + 1))
     elif target not in landings:
         problems.append("rows-down did not reach row %d to compare with" % (target + 1))
@@ -612,6 +617,24 @@ def check_quick_down(checks, lite, landings):
         if abs(miss) > LANDING_TOLERANCE:
             problems.append("row %d settled with its card at y %.1f, single presses put it at "
                             "%.1f (off by %+.1f)" % (target + 1, box["top"], landings[target], miss))
+    # Verify at least one press arrived while the previous glide was still in flight.
+    overlapped = False
+    for i in range(1, len(frames)):
+        prev, curr = frames[i - 1], frames[i]
+        pt0, pt1 = prev.get("pageTop"), curr.get("pageTop")
+        pd0 = prev.get("pageDrawn")
+        if pt0 is not None and pt1 is not None and pd0 is not None and pt1 > pt0 + 10:
+            if abs(pd0 + pt0) > 2.0:
+                overlapped = True
+                break
+        st0, st1 = prev.get("snapTop"), curr.get("snapTop")
+        sd0 = prev.get("snapDrawn")
+        if st0 is not None and st1 is not None and sd0 is not None and st1 > st0 + 10:
+            if abs(sd0 + st0) > 2.0:
+                overlapped = True
+                break
+    if not overlapped:
+        problems.append("no quick-down press overlapped an in-flight glide")
     if place is not None:
         miss = place["offset"] - SNAP_LINE
         if place["scrollTop"] < place["maxTop"] - 1 and abs(miss) > SNAP_TOLERANCE:
@@ -626,7 +649,7 @@ def check_quick_down(checks, lite, landings):
     if off:
         problems.append("focus " + off)
     detail = summed(problems) if problems else (
-        "row %d settled with its card at y %.1f, as single presses put it"
+        "row %d settled with its card at y %.1f, as single presses put it (mid-glide overlap confirmed)"
         % (target + 1, box["top"]))
     checks.add(lite, "quick-down", not problems, detail, trace)
 

@@ -35,10 +35,23 @@ that made each one unnecessary.
     render (theme and background code); without it React unmounts the root.
   - `focus({ preventScroll })`, native from Chrome 64. The remote-key focus code
     (`lib/input/focus.ts`) scrolls rows itself; without this the engine scrolls as well and rows
-    jump. Saves and restores the scroll positions of the element's ancestors and the window, but
-    keeps what focus handlers scroll on purpose (a TV row moving to its focused card,
-    `media-row.tsx`): Chromium 63 scrolls into view before those handlers run, so the positions
-    are also taken as they start and end. Restoring everything kept rows at their start.
+    jump. Chromium 63 scrolls the element into view before it fires `focus`/`focusin`. A capture
+    listener on window, added once when the prelude loads (before any app listener), puts the
+    element's scrolling ancestors and the window back where `focus()` found them before the first
+    page handler runs, so `media-row.tsx` reads the real `scrollLeft` and moves the row from
+    there. When `focus()` returns, every write the handlers made is kept (also a write of 0 where
+    the engine had clamped to 0); with no focus event at all, the positions `focus()` found.
+    Nested calls from inside a handler each keep their own snapshot.
+  - `Blob.prototype.arrayBuffer`, native from Chrome 76, so `File` has it too. Read through
+    `FileReader.readAsArrayBuffer`; rejects with `reader.error`. Used by the subtitle font upload
+    (`lib/subtitles/font-file.ts`) and subtitle files.
+- `25-logical-style.js`
+  - `style.marginInline*`/`paddingInline*`/`*Block*`, native from Chrome 69: mapped to the
+    `-webkit-` start/end/before/after properties.
+  - `style.insetInline*`/`insetBlock*`, native from Chrome 87, so Chrome 69-86 need it too:
+    block start/end are `top`/`bottom`; inline start/end are `left`/`right`, swapped when
+    `<html dir="rtl">` (read on every use, since `lib/i18n.ts` sets it later). Used by the account
+    menu (`top-account-menu.tsx`).
 - `30-abort.js`
   - `AbortController` / `AbortSignal`, native from Chrome 66. Used in effects at start; without
     it React unmounts the root. Has `abort(reason)`, `aborted`, `reason`, `onabort`,
@@ -59,9 +72,15 @@ that made each one unnecessary.
   - `Element.prototype.getAnimations`, native from Chrome 84. Lists the element's animations
     started with `element.animate()` that are still running, or finished and held by
     `fill: forwards|both`. CSS transitions and CSS animations are not listed.
+  - `Animation.effect`, native from Chrome 75. A plain object (not a `KeyframeEffect`) with
+    `getComputedTiming()` giving only `progress`: `null` when idle, cancelled, without a current
+    time, or finished without `fill: forwards|both` (then 1); otherwise the timing's easing
+    (`linear`, `ease*`, `cubic-bezier()`; anything else runs linear) at
+    `(currentTime - delay) / duration`, clamped. One forward iteration only. `glide.ts` reads it to
+    hand a held key's glide over without a snap.
   - `KeyframeEffect`, a global from Chrome 75. A constructor that throws, present only so
     `animation.effect instanceof KeyframeEffect` (glass surface) answers false instead of
-    throwing. M63 animations have no `effect`, so the glass surface falls back to measured sizes.
+    throwing. The stand-in `effect` is not one, so the glass surface falls back to measured sizes.
 - `50-intl.js` - the app builds these while rendering, so a missing one unmounts the page. Output
   is plain English or neutral, not localized.
   - `Intl.RelativeTimeFormat`, native from Chrome 71: "5 min. ago", "in 3 days", and with

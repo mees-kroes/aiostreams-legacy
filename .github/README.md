@@ -8,23 +8,24 @@ The AIOStreams project does not support this build. Do not report problems with 
 
 ## How this was made
 
-AI coding agents (Claude) wrote almost all of `legacy/` in one night, on 2026-11-29. One person directed the work and did not read every line. No person has reviewed the code in full. Treat this build as an experiment.
+AI coding agents (Claude) wrote almost all of `legacy/` in one night, on 2026-11-29, and updated it to AIOStreams 2.39.0 / TV app 0.16.0 on 2026-12-12. One person directed the work and did not read every line. No person has reviewed the code in full. Treat this build as an experiment.
 
 ## Status
 
-On 2026-11-29 one person installed the first test build on one real Samsung TV. The app starts and can be used there. Sideways lists scrolled wrongly on that TV. See "Known problems".
+On 2026-11-29 one person installed the first test build (0.13.0) on one real Samsung TV. The app starts and can be used there. Sideways lists scrolled wrongly on that TV, and scrolling left jumped before animating. The 0.16.0 update and scroll/motion fixes below have not been tried on a real TV yet. See "Known problems".
 
-All other tests ran on a desktop computer in Chromium 63. Chromium 63 is the browser engine of 2019 Samsung TVs.
+All other tests ran on a desktop computer in Chromium 63 (the browser engine of 2019 Samsung TVs) and a current Chromium.
 
 | Check | Result |
 |---|---|
-| AIOStreams core tests (`pnpm -F core test`) | 126 of 126 pass |
+| Overlay unit tests (`node --test`) | 97 of 97 pass |
 | Scripted walk through 14 screens in Chromium 63 at 1280 x 720 | 14 of 14 screens reached, 0 uncaught errors |
 | Home screen compared with a current Chromium | 0.0% image difference |
 | Title page compared with a current Chromium | 0.1% image difference |
-| Scroll check in Chromium 63: home rows, the page and an episode row follow focus, lite mode on and off | 8 of 8 pass |
+| Scroll check in Chromium 63: home rows (Right/Left), page (Down/Up, quick Down) and episodes (Right/Left), lite mode on and off | 15 of 15 pass (15 of 15 in current Chromium) |
 | Lite mode switch in the app in Chromium 63: hint, panel, keys, turning lite mode off and on | 9 of 9 steps pass |
-| Static check of the built files | Fails. See "Known problems". |
+| Package check (`AIOStreamsLegacy.wgt`) | Pass (160 files) |
+| Static check of the built files | Fails on known items. See "Known problems". |
 
 These parts are not tested:
 
@@ -46,15 +47,15 @@ The build targets Chromium 63 and later.
 
 ## Known problems
 
-- On the TV, sideways lists jumped to the left, and later items were out of reach, for example later episodes of a season. The cause was the stand-in for `focus({ preventScroll })`, which Chromium 63 lacks: it undid the row's own scroll. This is fixed and tested in desktop Chromium 63. It is not confirmed on a TV yet.
+- On the TV (0.13.0 build), sideways lists jumped when scrolling left before animating back, card 1 / episode 1 could be clipped off screen, and rapid Up/Down presses with lite mode off could overshoot their snap position. The causes were Chromium 63's focus scroll running before page handlers read `scrollLeft` and missing `Animation.effect.getComputedTiming().progress` for glide handoffs. Both are fixed in `legacy/prelude/` and verified in desktop Chromium 63 (15 of 15 scroll checks pass). Not confirmed on a real TV yet.
 - ASS subtitles do not work. The subtitle workers (jassub) do not parse in Chromium 63.
 - Watch party does not work. It needs BigInt, and Chromium 63 has no BigInt.
-- 35 CSS rules that use `:has()` have no effect.
+- `:has()` CSS rules (35 at 0.13.0) have no effect.
 - The spoiler blur is missing.
 - Dates and numbers use English formatting only.
 - The focus ring has square corners.
 - The version dialog sits about 16 px too high.
-- The CSS is 57% larger than the official build (705 kB, up from 450 kB). The effect on TV speed is not measured.
+- The CSS is 708 kB (about 57% larger than the 450 kB upstream build measured at 0.13.0). The effect on TV speed is not measured.
 
 ## Lite mode
 
@@ -79,7 +80,7 @@ legacy/build.sh
 
 The build writes the package to `legacy/.out/main/AIOStreamsLegacy.wgt`.
 
-The package installs as a separate app named "AIOStreams Legacy" (app id `AIOSLegacy.aiostreams`). It is based on AIOStreams 2.38.1 (TV app version 0.13.0), upstream commit `89f03f6f1`.
+The package installs as a separate app named "AIOStreams Legacy" (app id `AIOSLegacy.aiostreams`). It is based on AIOStreams 2.39.0 (TV app version 0.16.0), upstream tag `smart-tv-v0.16.0` (commit `06bce837b`).
 
 ## License
 
