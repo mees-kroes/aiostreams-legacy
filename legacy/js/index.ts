@@ -4,10 +4,12 @@ import type { RsbuildPlugin } from '@rsbuild/core';
 import type { LegacyHooks } from '../hooks';
 
 /**
- * JS stand-ins for Chromium 63. Plain scripts that run before the app bundle
+ * JS stand-ins for Chromium 56+. Plain scripts that run before the app bundle
  * live in legacy/prelude/; this file adds what needs the build: polyfill
- * modules from npm (source.preEntry), the @noble BigInt loader and a check
- * for regex syntax swc could not lower. Each one is described in NOTES.md.
+ * modules from npm (source.preEntry), the @noble BigInt loader, source
+ * transforms for syntax Chromium 56 cannot parse (dynamic import() and regex
+ * /s dotAll), and a check for regex syntax swc could not lower. Each one is
+ * described in NOTES.md.
  */
 
 const JS_DIR = dirname(fileURLToPath(import.meta.url));
@@ -65,6 +67,65 @@ function pluginPropertyEscapeCheck(): RsbuildPlugin {
   };
 }
 
+/** Replaces `from` once, stopping the build loudly if upstream moved. */
+function replaceOnce(code: string, from: string, to: string, what: string): string {
+  if (code.split(from).length !== 2) {
+    throw new Error(`legacy/js: ${what} no longer matches expected source once; update transform`);
+  }
+  return code.replace(from, () => to);
+}
+
+/**
+ * Dynamic import() came in Chrome 63; webgpu.ts has one webpackIgnore import()
+ * that only runs on WebGPU-capable browsers. Hide the syntax inside new Function
+ * behind a `'gpu' in navigator` check so Chromium 56 parses the chunk cleanly
+ * while modern Chromium still loads WebGPU normally.
+ */
+const WEBGPU_FILE = /[\\/]packages[\\/]web[\\/]src[\\/]lib[\\/]playback[\\/]webgpu\.ts$/;
+const WEBGPU_IMPORT_FROM = [
+  'import(',
+  '    /* webpackIgnore: true */ new URL(',
+  '      __WEBGPU_PLAYER_MODULE__,',
+  '      new URL(__webpack_public_path__, location.href)',
+  '    ).href',
+  '  )',
+].join('\n');
+const WEBGPU_IMPORT_TO =
+  "(typeof navigator !== 'undefined' && 'gpu' in navigator" +
+  " ? (new Function('u', 'return import(u)') as (u: string) => Promise<GpuModule>)(" +
+  'new URL(__WEBGPU_PLAYER_MODULE__, new URL(__webpack_public_path__, location.href)).href)' +
+  " : Promise.reject(new Error('WebGPU unsupported')))";
+
+function pluginWebGpuDynamicImport(): RsbuildPlugin {
+  return {
+    name: 'legacy:webgpu-dynamic-import',
+    setup(api) {
+      api.transform({ test: WEBGPU_FILE, enforce: 'pre' }, ({ code }) =>
+        replaceOnce(code, WEBGPU_IMPORT_FROM, WEBGPU_IMPORT_TO, 'webgpu.ts dynamic import()')
+      );
+    },
+  };
+}
+
+/**
+ * RegExp /s (dotAll) came in Chrome 62; versions.ts uses one literal `/^\/(.+)\/([a-z]*)$/s`.
+ * Lower it explicitly to `[\s\S]` so no `/s` flag reaches Chromium 56 even if swc keeps it.
+ */
+const VERSIONS_FILE = /[\\/]packages[\\/]web[\\/]src[\\/]lib[\\/]versions\.ts$/;
+const VERSIONS_DOTALL_FROM = 'const SLASHED = /^\\/(.+)\\/([a-z]*)$/s;';
+const VERSIONS_DOTALL_TO = 'const SLASHED = /^\\/([\\s\\S]+)\\/([a-z]*)$/;';
+
+function pluginVersionsDotAll(): RsbuildPlugin {
+  return {
+    name: 'legacy:versions-dotall',
+    setup(api) {
+      api.transform({ test: VERSIONS_FILE, enforce: 'pre' }, ({ code }) =>
+        replaceOnce(code, VERSIONS_DOTALL_FROM, VERSIONS_DOTALL_TO, 'versions.ts SLASHED /s regex')
+      );
+    },
+  };
+}
+
 /** Artwork worker calls Blob.prototype.arrayBuffer (Chrome 76); workers get no HTML prelude. */
 const ARTWORK_WORKER = /[\\/]packages[\\/]web[\\/]src[\\/]lib[\\/]artwork[\\/]worker\.ts$/;
 const WORKER_BLOB_ARRAY_BUFFER = `if (typeof Blob !== 'undefined' && Blob.prototype && !Blob.prototype.arrayBuffer) {
@@ -96,7 +157,13 @@ const jsHooks: LegacyHooks = {
       preEntry: [join(JS_DIR, 'resize-observer.ts')],
     },
   },
-  plugins: [pluginNoBigInt(), pluginArtworkWorkerBlobArrayBuffer(), pluginPropertyEscapeCheck()],
+  plugins: [
+    pluginNoBigInt(),
+    pluginWebGpuDynamicImport(),
+    pluginVersionsDotAll(),
+    pluginArtworkWorkerBlobArrayBuffer(),
+    pluginPropertyEscapeCheck(),
+  ],
 };
 
 export default jsHooks;

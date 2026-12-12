@@ -1,5 +1,5 @@
-// Small DOM methods the app calls that Chromium 63 lacks. Each is used only
-// when the engine has no native one.
+// Small DOM methods the app calls that Chromium 56 / 63 lack. Each is used
+// only when the engine has no native one.
 
 // HTMLImageElement.decode: native from Chrome 64. Called at module load by the
 // AVIF probe (lib/artwork/reads.ts), so without it nothing starts.
@@ -132,6 +132,37 @@ if (!Element.prototype.toggleAttribute) {
   wrapFocus(HTMLElement.prototype);
   if (window.SVGElement && SVGElement.prototype.focus) wrapFocus(SVGElement.prototype);
 })();
+
+// DOMTokenList.replace: native from Chrome 61.
+if (typeof DOMTokenList === 'function' && DOMTokenList.prototype && !DOMTokenList.prototype.replace) {
+  DOMTokenList.prototype.replace = function replace(oldToken, newToken) {
+    var oldStr = String(oldToken);
+    var newStr = String(newToken);
+    if (!this.contains(oldStr)) return false;
+    if (oldStr !== newStr) {
+      this.remove(oldStr);
+      this.add(newStr);
+    }
+    return true;
+  };
+}
+
+// IntersectionObserverEntry.isIntersecting: native from Chrome 58.
+if (
+  typeof IntersectionObserverEntry === 'function' &&
+  IntersectionObserverEntry.prototype &&
+  !('isIntersecting' in IntersectionObserverEntry.prototype)
+) {
+  Object.defineProperty(IntersectionObserverEntry.prototype, 'isIntersecting', {
+    configurable: true,
+    enumerable: true,
+    get: function () {
+      if (this.intersectionRatio > 0) return true;
+      var rect = this.intersectionRect;
+      return !!(rect && (rect.width > 0 || rect.height > 0));
+    }
+  });
+}
 
 // Blob.prototype.arrayBuffer: native from Chrome 76. File inherits it; the
 // subtitle font upload (lib/subtitles/font-file.ts) and subtitle files read

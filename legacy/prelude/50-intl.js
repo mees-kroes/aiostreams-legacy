@@ -1,9 +1,46 @@
-// Intl formatters Chromium 63 lacks. The app builds them while rendering, so
+// Intl formatters Chromium 56 / 63 lack. The app builds them while rendering, so
 // a missing one throws and React unmounts the page. These keep pages working
 // with plain output; text is English or neutral, not localized.
 
 (function () {
   if (typeof Intl !== 'object') return;
+
+  // Intl.PluralRules: native from Chrome 63. English cardinal & ordinal rules.
+  if (!Intl.PluralRules) {
+    var PluralRules = function PluralRules(locales, options) {
+      this.options = options || {};
+    };
+    PluralRules.prototype.select = function (value) {
+      var n = Math.abs(Number(value));
+      if (this.options.type === 'ordinal') {
+        if (n !== Math.floor(n)) return 'other';
+        var mod100 = n % 100;
+        if (mod100 === 11 || mod100 === 12 || mod100 === 13) return 'other';
+        var mod10 = n % 10;
+        if (mod10 === 1) return 'one';
+        if (mod10 === 2) return 'two';
+        if (mod10 === 3) return 'few';
+        return 'other';
+      }
+      return n === 1 ? 'one' : 'other';
+    };
+    PluralRules.prototype.resolvedOptions = function () {
+      var type = this.options.type === 'ordinal' ? 'ordinal' : 'cardinal';
+      return {
+        locale: 'en',
+        type: type,
+        minimumIntegerDigits: this.options.minimumIntegerDigits || 1,
+        minimumFractionDigits: this.options.minimumFractionDigits || 0,
+        maximumFractionDigits:
+          this.options.maximumFractionDigits !== undefined ? this.options.maximumFractionDigits : 3,
+        pluralCategories: type === 'ordinal' ? ['one', 'two', 'few', 'other'] : ['one', 'other']
+      };
+    };
+    PluralRules.supportedLocalesOf = function () {
+      return ['en'];
+    };
+    Intl.PluralRules = PluralRules;
+  }
 
   // Intl.RelativeTimeFormat: native from Chrome 71. English output.
   if (!Intl.RelativeTimeFormat) {

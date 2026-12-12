@@ -1,12 +1,43 @@
-# JS stand-ins for Chromium 63
+# JS stand-ins for Chromium 56 / 63
 
-These are working notes from the first build. Some numbers here are older than the ones in
-`legacy/README.md`. Where the two differ, `legacy/README.md` is right.
+These are working notes from the legacy builds (originally Chromium 63 / Tizen 5.0,
+extended to Chromium 56 / Samsung Tizen 4.0, 2018 TVs). Where notes differ from
+`legacy/README.md`, `legacy/README.md` is right.
 
-What the legacy build adds so the current app parses and runs on Chromium 63 (Samsung Tizen 5.0,
-2019 TVs). Every stand-in checks for the native feature first, so on 2020-2022 sets (M69, M76,
-M85) only the ones those engines still lack take effect. "Native from" is the Chrome version
-that made each one unnecessary.
+What the legacy build adds so the current app parses and runs on Chromium 56+ (Tizen 4.0+):
+every stand-in checks for the native feature first, so on newer sets (M63, M69, M76, M85+)
+only the ones those engines still lack take effect. "Native from" is the Chrome version that
+made each one unnecessary.
+
+## Added for Chromium 56 (Tizen 4.0, 2018 TVs)
+
+- **`legacy/rsbuild.config.ts`:** targets `chrome >= 56` so swc lowers object spread/rest
+  (Chrome 60), `for await` / `async function*` (Chrome 63), and trailing commas in function
+  params/calls (Chrome 58).
+- **`legacy/js/index.ts` build transforms:**
+  - `legacy:webgpu-dynamic-import`: rewrites the single `webpackIgnore` dynamic `import()`
+    (Chrome 63) in `packages/web/src/lib/playback/webgpu.ts` to a `'gpu' in navigator`-gated
+    `new Function('u', 'return import(u)')(...)` call so zero literal `import()` syntax is emitted.
+  - `legacy:versions-dotall`: rewrites the `/s` (dotAll, Chrome 62) literal in
+    `packages/web/src/lib/versions.ts` to `[\s\S]`.
+- **`legacy/prelude/15-domrect.js`:** `ClientRect.prototype.{x, y}`, `DOMRectReadOnly`,
+  and `DOMRect` (Chrome 61), with live `top`/`bottom`/`left`/`right`, `toJSON()`, `fromRect()`,
+  and `[Symbol.hasInstance]` recognizing native `ClientRect` instances (`lib/input/focus.ts`).
+- **`legacy/prelude/20-dom.js`:** adds `DOMTokenList.prototype.replace` (Chrome 61) and
+  `IntersectionObserverEntry.prototype.isIntersecting` (Chrome 58).
+- **`legacy/prelude/21-scroll.js`:** bridges `document.documentElement.{scrollTop,scrollLeft}`
+  to `document.scrollingElement` when `scrollingElement !== documentElement` (Chrome 61),
+  wraps `window.{scrollTo,scroll,scrollBy}` when object options throw, polyfills
+  `Element.prototype.{scrollTo,scroll,scrollBy}` (Chrome 61), and polyfills
+  `Element.prototype.scrollIntoView(options)` for `block`/`inline` `'center'`/`'nearest'`
+  (Chrome 61; M56 throws `TypeError` on `block: 'nearest'`).
+- **`legacy/prelude/22-focus-within.js`:** live `:focus-within` stand-in (Chrome 60) setting
+  `html[data-legacy-no-focus-within]` and maintaining `[data-legacy-focus-within]` on the
+  active ancestor chain by diffing `focusout` against `event.relatedTarget` (no flicker) and
+  reconciling DOM removals via `MutationObserver`.
+- **`legacy/prelude/50-intl.js`:** adds `Intl.PluralRules` (Chrome 63; English cardinal/ordinal).
+- **`legacy/prelude/60-selectors.js`:** rewrites `:focus-within` -> `[data-legacy-focus-within]`
+  only when native `:focus-within` fails to parse (M56), keeping native `:focus-within` on M63+.
 
 ## Done by the build, no stand-in needed
 

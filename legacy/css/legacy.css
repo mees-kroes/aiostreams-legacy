@@ -1,4 +1,4 @@
-/* Overrides for Chromium 63, appended after the app's own CSS (so they win at equal specificity).
+/* Overrides for Chromium 56 / 63, appended after the app's own CSS (so they win at equal specificity).
    Generated stand-ins live in legacy/css/lower.ts; only what no rule rewrite can reach is here. */
 
 /* app.tsx gives the toaster `calc(24px + env(safe-area-inset-top))` as its top offset, which is
@@ -7,5 +7,167 @@
 @supports not (top: env(safe-area-inset-top)) {
   html [data-sonner-toaster][data-y-position='top'] {
     top: 24px;
+  }
+}
+
+/* Hand-written CSS Grid fallbacks for non-uniform layouts on Chromium 56 (Tizen 4.0).
+   legacy/css/grid.ts inserts generated utility fallbacks BEFORE this @supports block,
+   so every rule here overrides utility defaults cleanly. */
+@supports not (display: grid) {
+  /* top-tabs.tsx: grid-cols-[1fr_auto_1fr] keeps nav tabs centered between equal wings. */
+  .grid-cols-\[1fr_auto_1fr\] {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+  .grid-cols-\[1fr_auto_1fr\] > * {
+    flex: 0 0 auto;
+    width: auto;
+    margin-bottom: 0;
+  }
+  .grid-cols-\[1fr_auto_1fr\] > :first-child,
+  .grid-cols-\[1fr_auto_1fr\] > .justify-self-start {
+    flex: 1 1 0%;
+    width: auto;
+    justify-content: flex-start;
+    margin-right: var(--legacy-column-gap, 1.5rem);
+  }
+  .grid-cols-\[1fr_auto_1fr\] > [data-ui="top-tabs-pages"] {
+    flex: 0 0 auto;
+    width: auto;
+    margin-right: 0;
+  }
+  .grid-cols-\[1fr_auto_1fr\] > [data-ui="top-tabs-end"] {
+    flex: 1 1 0%;
+    width: auto;
+    justify-content: flex-end;
+    margin-left: var(--legacy-column-gap, 1.5rem);
+    margin-right: 0;
+  }
+
+  /* settings/page.tsx: 240px sticky sidebar beside fluid settings content. */
+  .grid-cols-\[240px\,1fr\] {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+  .grid-cols-\[240px\,1fr\] > [data-sticky] {
+    flex: 0 0 240px;
+    width: 240px;
+    margin-right: var(--legacy-column-gap, 1.5rem);
+    margin-bottom: 0;
+  }
+  .grid-cols-\[240px\,1fr\] > [data-sticky] + * {
+    flex: 1 1 0%;
+    width: auto;
+    min-width: 0;
+    margin-right: 0;
+    margin-bottom: 0;
+  }
+
+  /* episodes.tsx: mobile 40% thumb + right head + full-width synopsis below. */
+  [data-ui="episode-list-item"],
+  .grid-cols-\[40\%_minmax\(0\,1fr\)\] {
+    display: block;
+  }
+  [data-ui="episode-list-item"]::after,
+  .grid-cols-\[40\%_minmax\(0\,1fr\)\]::after {
+    content: '';
+    display: block;
+    clear: both;
+  }
+  [data-ui="episode-list-item"] > [data-ui="episode-image"],
+  .grid-cols-\[40\%_minmax\(0\,1fr\)\] > .sm\:row-span-2 {
+    float: left;
+    width: 40%;
+    flex: none;
+    margin-right: 0;
+    margin-bottom: 0.5rem;
+  }
+  [data-ui="episode-list-item"] > :not([data-ui="episode-image"]):not(.sm\:row-span-2):not(.absolute):not(.col-span-2),
+  .grid-cols-\[40\%_minmax\(0\,1fr\)\] > :not([data-ui="episode-image"]):not(.sm\:row-span-2):not(.absolute):not(.col-span-2) {
+    display: block;
+    width: auto;
+    flex: none;
+    margin-left: calc(40% + 0.75rem);
+    margin-right: 0;
+    margin-bottom: 0.25rem;
+  }
+  [data-ui="episode-list-item"] > .col-span-2,
+  .grid-cols-\[40\%_minmax\(0\,1fr\)\] > .col-span-2 {
+    clear: both;
+    width: 100%;
+    margin-left: 0;
+  }
+
+  /* episodes.tsx: sm+ 13rem thumbnail floated left spanning head + synopsis rows. */
+  @media (min-width: 640px) {
+    [data-ui="episode-list-item"],
+    .sm\:grid-cols-\[13rem_minmax\(0\,1fr\)\] {
+      display: block;
+    }
+    [data-ui="episode-list-item"]::after,
+    .sm\:grid-cols-\[13rem_minmax\(0\,1fr\)\]::after {
+      content: '';
+      display: block;
+      clear: both;
+    }
+    [data-ui="episode-list-item"] > [data-ui="episode-image"],
+    .sm\:grid-cols-\[13rem_minmax\(0\,1fr\)\] > .sm\:row-span-2 {
+      float: left;
+      width: 13rem;
+      flex: none;
+      margin-right: 0;
+      margin-bottom: 0;
+    }
+    [data-ui="episode-list-item"] > :not([data-ui="episode-image"]):not(.sm\:row-span-2):not(.absolute),
+    .sm\:grid-cols-\[13rem_minmax\(0\,1fr\)\] > :not([data-ui="episode-image"]):not(.sm\:row-span-2):not(.absolute) {
+      display: block;
+      clear: none;
+      width: auto;
+      flex: none;
+      margin-left: 14rem;
+      margin-right: 0;
+      margin-bottom: 0.25rem;
+    }
+  }
+
+  /* player/page.tsx: two-column definition list for player stats overlay. */
+  [data-ui="player-stats"] {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  [data-ui="player-stats"] > dt {
+    flex: 0 0 8rem;
+    width: 8rem;
+    margin-right: 0.75rem;
+    margin-bottom: 0;
+  }
+  [data-ui="player-stats"] > dd {
+    flex: 1 1 calc(100% - 8.75rem);
+    width: calc(100% - 8.75rem);
+    min-width: 0;
+    margin-right: 0;
+    margin-bottom: 0;
+  }
+
+  /* modal.tsx: keep dialog centered (and scrollable when taller than viewport) with max-w working. */
+  .UI-Modal__overlay > .grid.place-items-center {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    justify-content: center;
+  }
+  .UI-Modal__overlay > .grid.place-items-center > .UI-Modal__content {
+    width: 100%;
+    flex: 0 1 auto;
+    margin: auto;
+  }
+  .UI-Modal__content > .UI-Modal__close {
+    position: absolute;
+    width: auto;
+    flex: none;
+    margin-top: 0;
+    margin-bottom: 0;
   }
 }

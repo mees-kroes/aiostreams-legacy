@@ -43,12 +43,12 @@ function legacyConfigXml(version) {
   return xml;
 }
 
-/** Upstream's boot.js calls anything below Chromium 94 / Tizen 7 too old; this build serves Chromium 63 / Tizen 5.0. */
+/** Upstream's boot.js calls anything below Chromium 94 / Tizen 7 too old; this build serves Chromium 56 / Tizen 4.0. */
 function legacyBootJs() {
   let js = readFileSync(join(SMART_TV, 'boot.js'), 'utf8');
   const what = 'smart-tv/boot.js';
-  js = replaceOnce(js, '+chrome[1] < 94 : tizen ? +tizen[1] < 7', '+chrome[1] < 63 : tizen ? +tizen[1] < 5', what);
-  js = replaceOnce(js, 'The app needs a TV from 2023 or newer.', 'The app needs a TV from 2019 or newer.', what);
+  js = replaceOnce(js, '+chrome[1] < 94 : tizen ? +tizen[1] < 7', '+chrome[1] < 56 : tizen ? +tizen[1] < 4', what);
+  js = replaceOnce(js, 'The app needs a TV from 2023 or newer.', 'The app needs a TV from 2018 or newer.', what);
   return js;
 }
 

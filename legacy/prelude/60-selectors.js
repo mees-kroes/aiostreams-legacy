@@ -1,6 +1,6 @@
 // matches / closest / querySelector(All) throw a SyntaxError on pseudo-classes
-// the engine does not know: :focus-visible (native from Chrome 86), :is() and
-// :where() (Chrome 88), :has() (Chrome 105). The app calls
+// the engine does not know: :focus-within (Chrome 60), :focus-visible (Chrome 86),
+// :is() and :where() (Chrome 88), :has() (Chrome 105). The app calls
 // el.matches(':focus-visible') on every focus change. This retries such a
 // selector in a form the engine understands, and never throws for it.
 
@@ -18,7 +18,8 @@
     }
   }
 
-  if (parses(':focus-visible') && parses(':is(a)') && parses(':where(a)') && parses(':has(a)')) {
+  var hasFocusWithin = parses(':focus-within');
+  if (hasFocusWithin && parses(':focus-visible') && parses(':is(a)') && parses(':where(a)') && parses(':has(a)')) {
     return;
   }
 
@@ -49,12 +50,16 @@
   }
 
   // A TV only has key focus, so :focus stands in for :focus-visible.
-  // :-webkit-any() is M63's :is() for simple selectors.
+  // :-webkit-any() is M56/M63's :is() for simple selectors.
+  // :focus-within is rewritten only on engines that lack it (M56); M63 keeps native :focus-within.
   function rewrite(selector) {
     var simpler = selector
       .replace(/:focus-visible/g, ':focus')
       .replace(/:is\(/g, ':-webkit-any(')
       .replace(/:where\(/g, ':-webkit-any(');
+    if (!hasFocusWithin) {
+      simpler = simpler.replace(/:focus-within/g, '[data-legacy-focus-within]');
+    }
     if (parses(simpler)) return simpler;
     // Keep the list parts that parse; a part with :has() is dropped.
     var kept = splitList(simpler).filter(parses);
@@ -74,7 +79,7 @@
 
   // Only selectors with these get the fallback; any other bad selector
   // still throws, as it does natively.
-  var NEWER_PSEUDO = /:(?:focus-visible|is\(|where\(|has\(|not\()/;
+  var NEWER_PSEUDO = /:(?:focus-visible|focus-within|is\(|where\(|has\(|not\()/;
 
   function isNewerSyntax(error, selector) {
     return error && error.name === 'SyntaxError' && NEWER_PSEUDO.test(String(selector));

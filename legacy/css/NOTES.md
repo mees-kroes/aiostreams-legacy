@@ -1,10 +1,31 @@
-# CSS: Chromium 63 stand-ins
+# CSS: Chromium 56 / 63 stand-ins
 
-These are working notes from the first build. Some numbers here are older than the ones in
-`legacy/README.md`. Where the two differ, `legacy/README.md` is right.
+These are working notes from the legacy builds (originally Chromium 63 / Tizen 5.0,
+extended to Chromium 56 / Samsung Tizen 4.0, 2018 TVs). Where notes differ from
+`legacy/README.md`, `legacy/README.md` is right.
 
 Everything here runs at build time from `legacy/css/index.ts` (the CSS hook module). No file
 under `packages/` is edited.
+
+## Added for Chromium 56 (Tizen 4.0, 2018 TVs)
+
+- **4- and 8-digit hex colours (`colors.ts`, Chrome 62):** `#rgba` and `#rrggbbaa` outside
+  `url(...)` and strings lower to `transparent` / `rgba(r, g, b, a)`, including inside custom
+  properties; 3- and 6-digit hex stay untouched.
+- **`:focus-within` (`selectors.ts`, Chrome 60):** positive selectors emit `[data-legacy-focus-within]`
+  alongside an isolated native `:focus-within` rule; simple `:not(:focus-within)` copies are
+  strictly scoped under `html[data-legacy-no-focus-within]` so M63/Modern never match them.
+- **`::placeholder` (`selectors.ts`, Chrome 57):** emits `::-webkit-input-placeholder` and native
+  `::placeholder` in separate single-selector rules.
+- **`text-decoration-line` (`values.ts`, Chrome 57):** emits `text-decoration` stand-in right before
+  `text-decoration-line`.
+- **CSS Grid fallback (`grid.ts` + `legacy.css`, Chrome 57):** generates flexbox fallbacks for
+  uniform `grid-cols-N` (with explicit `width: calc(...)` for Blink 56 `aspect-ratio`, `, 0px`
+  gap variable fallbacks, and responsive `:nth-child` reset at equal `(0,2,0)` specificity),
+  `minmax(0,1fr)`, `col-span-K`, `grid-flow-col`, `auto-cols-fr`, `place-*`, `justify-*`, and
+  `#splash`, strictly inside `@supports not (display: grid)` inserted BEFORE hand-written
+  non-uniform layout overrides in `legacy.css` (`top-tabs`, `settings`, `episode-list-item`,
+  `player-stats`, `UI-Modal`).
 
 ## Where the stand-ins run
 

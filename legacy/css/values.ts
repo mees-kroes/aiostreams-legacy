@@ -106,6 +106,16 @@ export function overflowStandIn(prop: string, value: string): string | null {
   return value.trim().toLowerCase() === 'clip' ? 'hidden' : null;
 }
 
+/** `text-decoration-line: underline` -> `text-decoration: underline` (Chrome 57 has text-decoration-line). */
+export function textDecorationLineStandIn(prop: string, value: string): string | null {
+  if (prop.toLowerCase() !== 'text-decoration-line') return null;
+  const v = value.trim().toLowerCase();
+  if (/^(none|underline|overline|line-through)(\s+(underline|overline|line-through))*$/.test(v)) {
+    return value.trim();
+  }
+  return null;
+}
+
 /** `inset: 0` -> its four longhands (Chrome 87 has inset); null for other declarations. */
 export function insetLonghands(prop: string, value: string): [string, string][] | null {
   if (prop.toLowerCase() !== 'inset' || /var\(/i.test(value)) return null;

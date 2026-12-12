@@ -1,14 +1,21 @@
-// Lowers a finished stylesheet for Chromium 63. Runs on the minified CSS the
+// Lowers a finished stylesheet for Chromium 56 / 63. Runs on the minified CSS the
 // build emits (and on index.html's inline <style>), after lightningcss, so no
 // later step can merge a stand-in away. Each step is in its own module.
 import type { AtRule, Declaration, Node, Root, Rule } from 'postcss';
 import { addMaskCompositeStandIn, aspectRatioStandIn, backdropStandIn } from './boxes';
 import { commaChannels, lowerColors } from './colors';
 import { addOldGridNames, appendFlexGapStandIn } from './flex-gap';
+import { addGridFallbacks } from './grid';
 import { copyReducedMotion } from '../lite/reduced-motion';
 import { postcss } from './postcss';
-import { lowerSelectorList, parsesInM63 } from './selectors';
-import { insetLonghands, lowerValue, missingFeatures, overflowStandIn } from './values';
+import { lowerSelectorList, parsesInM56 } from './selectors';
+import {
+  insetLonghands,
+  lowerValue,
+  missingFeatures,
+  overflowStandIn,
+  textDecorationLineStandIn,
+} from './values';
 
 function insideKeyframes(node: Node): boolean {
   for (let parent = node.parent; parent; parent = parent.parent) {
@@ -56,13 +63,18 @@ function lowerAllColors(root: Root): void {
   }
 }
 
-/** Rewrites selectors; any M63 still can't parse goes into a rule of its own. */
+/** Selectors emitted one-per-rule: anything M56 rejects plus ::-webkit-input-placeholder. */
+function isIsolatedSelector(selector: string): boolean {
+  return !parsesInM56(selector) || /::-webkit-input-placeholder\b/i.test(selector);
+}
+
+/** Rewrites selectors; any M56 still can't parse goes into a rule of its own. */
 function lowerAllSelectors(root: Root): void {
   for (const rule of allRules(root)) {
     const lowered = lowerSelectorList(rule.selector);
-    const parsed = lowered.filter(parsesInM63);
-    const unparsed = lowered.filter((selector) => !parsesInM63(selector));
-    const groups = parsed.length ? [parsed.join(','), ...unparsed] : unparsed;
+    const parsed = lowered.filter((selector) => !isIsolatedSelector(selector));
+    const isolated = lowered.filter(isIsolatedSelector);
+    const groups = parsed.length ? [parsed.join(','), ...isolated] : isolated;
     if (groups[0] !== rule.selector) rule.selector = groups[0];
     let previous = rule;
     for (const selector of groups.slice(1)) previous = previous.cloneAfter({ selector });
@@ -83,6 +95,11 @@ function addValueStandIns(root: Root): void {
     const overflow = overflowStandIn(decl.prop, decl.value);
     if (overflow) {
       decl.cloneBefore({ value: overflow });
+      continue;
+    }
+    const textDeco = textDecorationLineStandIn(decl.prop, decl.value);
+    if (textDeco) {
+      decl.cloneBefore({ prop: 'text-decoration', value: textDeco });
       continue;
     }
     const tests = missingFeatures(decl.value);
@@ -134,7 +151,7 @@ function addGapStandIns(root: Root): void {
   appendFlexGapStandIn(root);
 }
 
-/** The stylesheet text with every Chromium 63 stand-in added. */
+/** The stylesheet text with every Chromium 56 / 63 stand-in added. */
 export function lowerStylesheet(css: string): string {
   const root = postcss.parse(css);
   // First, so the lite copies get every stand-in below too (legacy/LITE-MODE.md).
@@ -144,5 +161,6 @@ export function lowerStylesheet(css: string): string {
   addValueStandIns(root);
   addBoxStandIns(root);
   addGapStandIns(root);
+  addGridFallbacks(root);
   return root.toString();
 }

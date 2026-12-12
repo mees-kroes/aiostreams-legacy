@@ -1,5 +1,5 @@
 // The legacy build: upstream's packages/web config, unmodified, plus what
-// Chromium 63 (Samsung Tizen 5.0, 2019 TVs) needs. Run it through legacy/build.sh,
+// Chromium 56 (Samsung Tizen 4.0, 2018 TVs) needs. Run it through legacy/build.sh,
 // from packages/web (rsbuild's root), with --env-mode standalone.
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -21,8 +21,8 @@ const STYLESHEET = join(LEGACY_DIR, 'css', 'legacy.css');
 const LITE_STYLESHEET = join(LEGACY_DIR, 'lite', 'lite.css');
 const CORE_JS_DIR = join(LEGACY_DIR, 'node_modules', 'core-js');
 
-/** The oldest engine the build serves: Tizen 5.0 runs Chromium 63. */
-const TARGETS = ['chrome >= 63'];
+/** The oldest engine the build serves: Tizen 4.0 runs Chromium 56. */
+const TARGETS = ['chrome >= 56'];
 
 /** Where the web bundle goes; legacy/build.sh sets it per out-dir, so builds don't share it. */
 function distRoot(): string {
