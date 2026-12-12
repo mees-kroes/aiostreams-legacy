@@ -5,20 +5,44 @@ Called by walk.sh --walk scroll, which starts the servers inside a private
 network first. Signs in with walk.py's first six steps, then runs the checks
 twice, with lite mode on and off (localStorage['legacy.lite'], then a reload):
 
-  row-right   15 Right presses along a home row of 20+ titles: the row never
-              moves back toward its start, on any animation frame, and the
-              focused card is fully on screen after every press.
-  rows-down   Down through the home rows: the focused card is fully on screen
-              after every press.
-  episodes    on the 12-episode series, Down into the episode row and Right to
-              its end: the last episode gets focus and is fully on screen.
-  preview     a home card that keeps key focus opens its preview in place, and
-              the card's poster no longer covers the opened details (the
-              animated path fades it out; it must not stay with lite on).
+  preview        a home card that keeps key focus opens its preview in place, and
+                 the card's poster no longer covers the opened details (the
+                 animated path fades it out; it must not stay with lite on).
+  row-right      15 Right presses along a home row of 20+ titles: the row never
+                 moves back toward its start, on any animation frame, and the
+                 focused card is fully on screen after every press.
+  row-left       then 15 Left presses back to card 1: one card per press, the
+                 focused card (card 1 too) fully on screen, the row back at
+                 scrollLeft 0.
+  rows-down      Down through the home rows: the focused card is fully on screen
+                 after every press.
+  rows-up        then Up as many times, back to the top row, focus on screen.
+  quick-down     (lite off) one Down to row 2, then two Down presses 0.12 s apart,
+                 each scrolling while the other's eased jump is under way: row 4
+                 settles exactly where single presses put it in rows-down (and, in
+                 a data-nav-snap box, on its snap line 24 px below the box's top).
+                 focus.ts reveal() measures from where eased jumps end, which
+                 glide.ts reads from the animations' getComputedTiming().progress.
+  episodes       on the 12-episode series, Down into the episode row and Right to
+                 its end: the last episode gets focus and is fully on screen.
+  episodes-left  then Left back to episode 1: one episode per press, episode 1 on
+                 screen, the row back at scrollLeft 0.
+
+Two rules hold for every key press of every check but preview and quick-down:
+
+  bounded draw   on every animation frame the row's drawn position (rowDrawn), the
+                 rows' box's (snapDrawn) and the page's (pageDrawn) stay between
+                 where they were before the press and where they settle (within
+                 DRAW_TOLERANCE px): nothing jumps past its target and back.
+  focusin probe  a capture focusin listener on document, the first the page's own
+                 code meets after window's, finds every row's scrollLeft, the rows'
+                 box's scrollTop and window.scrollY where they were before the
+                 press: focus({ preventScroll: true }) moved nothing before the
+                 page's focus handlers run (media-row.tsx reads scrollLeft there).
 
 A recorder in the page samples, on every animation frame, the row's scroll
 position (scrollLeft, and where its cards are drawn, which counts the eased
-transform layers) and the page's.
+transform layers), the rows' box's and the page's.
 
 Writes <shots>/scroll.txt (a person reads it), scroll.json (every trace) and
 one screenshot per check. Exit code 0 when every check passed, 1 otherwise.
@@ -57,12 +81,33 @@ FOCUS_SETTLE = 2.0
 RIGHT_PRESSES = 15
 MIN_ROW_TITLES = 20
 EPISODES = 12
+# How far a drawn position may stray outside [before, after] of a press (subpixel
+# rounding of eased transforms); more is a jump past the target.
+DRAW_TOLERANCE = 2.0
+# How far a scroll position at focusin may differ from where it was before the press.
+PROBE_TOLERANCE = 1.0
+# focus.ts reveal(): a row comes into view this far below the top of a data-nav-snap box.
+SNAP_LINE = 24
+SNAP_TOLERANCE = 2.0
+# Where quick-down's row may settle against where single presses put it (rounding).
+LANDING_TOLERANCE = 2.0
+# quick-down: the gap between its two presses (the session's key step waits 0.1 s itself),
+# then the wait for the glide to settle, short of the 1.2 s after which a focused card
+# opens its preview and changes size.
+QUICK_GAP = 0.02
+QUICK_SETTLE = 0.8
+# Checks per lite setting: seven, and quick-down with lite off.
+EXPECTED_CHECKS = 7 + 8
 
-# Plain ES5: it runs in Chromium 63 as it is.
+# Plain ES5: it runs in Chromium 63 as it is. No // comments: eval sends it as one line.
+# innerLayer: the innermost of a scroller's glide layers, whose box counts every layer's
+# transform. where(): every scroll position a focus() could move (each row's, the rows'
+# box's, the window's). The focusin probe listens on document in the capture phase: only
+# window's capture listeners run before it.
 RECORDER = r"""
 (function () {
   if (window.__scrollRec) return 'already';
-  var rec = { frames: [], running: false, row: null };
+  var rec = { frames: [], running: false, row: null, mark: null, probes: [] };
   window.__scrollRec = rec;
   function pageTop() {
     var el = document.scrollingElement || document.documentElement;
@@ -71,6 +116,18 @@ RECORDER = r"""
   function pageDrawn() {
     var layer = document.querySelector('[data-glide-layer=page]');
     return layer ? layer.getBoundingClientRect().top : null;
+  }
+  function snapBox() {
+    return document.querySelector('[data-nav-snap]');
+  }
+  function innerLayer(box) {
+    var layer = null;
+    var el = box.firstElementChild;
+    while (el && el.hasAttribute('data-glide-layer')) {
+      layer = el;
+      el = el.firstElementChild;
+    }
+    return layer;
   }
   function rowOf(el) {
     return el && el.closest ? el.closest('[data-nav-self-scroll]') : null;
@@ -84,9 +141,44 @@ RECORDER = r"""
       frame.rowDrawn = content ?
         row.getBoundingClientRect().left - content.getBoundingClientRect().left : null;
     }
+    var snap = snapBox();
+    if (snap) {
+      var layer = innerLayer(snap);
+      frame.snapTop = snap.scrollTop;
+      frame.snapDrawn = layer ?
+        snap.getBoundingClientRect().top - layer.getBoundingClientRect().top : null;
+    }
     rec.frames.push(frame);
     if (rec.running) requestAnimationFrame(sample);
   }
+  function where() {
+    var rows = document.querySelectorAll('[data-nav-self-scroll]');
+    var lefts = [];
+    for (var i = 0; i < rows.length; i++) lefts.push(rows[i].scrollLeft);
+    var snap = snapBox();
+    return { rows: lefts, snapTop: snap ? snap.scrollTop : null, winY: window.pageYOffset };
+  }
+  document.addEventListener('focusin', function (event) {
+    if (!rec.mark) return;
+    var at = where();
+    var row = rowOf(event.target);
+    var rows = document.querySelectorAll('[data-nav-self-scroll]');
+    at.row = -1;
+    for (var i = 0; i < rows.length; i++) if (rows[i] === row) at.row = i;
+    at.t = Math.round(performance.now());
+    rec.probes.push(at);
+  }, true);
+  rec.markNow = function () {
+    rec.mark = where();
+    rec.probes = [];
+    return rec.mark.rows.length;
+  };
+  rec.takeProbe = function () {
+    rec.out = JSON.stringify({ mark: rec.mark, probes: rec.probes });
+    rec.mark = null;
+    rec.probes = [];
+    return rec.out.length;
+  };
   rec.start = function () {
     rec.row = rowOf(document.activeElement);
     rec.frames = [];
@@ -127,11 +219,16 @@ FOCUS_BOX = r"""
     count = items.length;
     for (var i = 0; i < items.length; i++) if (items[i] === item) index = i;
   }
+  var homeRows = document.querySelectorAll('[data-ui=home-rows] [data-ui=media-row]');
+  var section = el.closest('[data-ui=media-row]');
+  var rowIndex = -1;
+  for (var j = 0; j < homeRows.length; j++) if (homeRows[j] === section) rowIndex = j;
   return JSON.stringify({
     left: r.left, right: r.right, top: r.top, bottom: r.bottom,
     viewW: innerWidth, viewH: innerHeight,
     clipLeft: clip ? clip.left : null, clipRight: clip ? clip.right : null,
-    index: index, count: count,
+    index: index, count: count, rowIndex: rowIndex,
+    rowLeft: row ? row.scrollLeft : null,
     text: (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 60)
   });
 })()
@@ -179,6 +276,24 @@ OPEN_POSTER = r"""
 })()
 """
 
+# Where the focused row (focus.ts shownBox(): its outermost data-nav-box) sits in the
+# data-nav-snap box that scrolls the home rows.
+SNAP_PLACE = r"""
+(function () {
+  var el = document.activeElement;
+  var snap = document.querySelector('[data-nav-snap]');
+  if (!el || !snap) return JSON.stringify(null);
+  var box = null;
+  for (var up = el.closest('[data-nav-box]'); up;
+       up = up.parentElement ? up.parentElement.closest('[data-nav-box]') : null) box = up;
+  if (!box) return JSON.stringify(null);
+  return JSON.stringify({
+    offset: box.getBoundingClientRect().top - snap.getBoundingClientRect().top,
+    scrollTop: snap.scrollTop, maxTop: snap.scrollHeight - snap.clientHeight
+  });
+})()
+"""
+
 IN_EPISODE_ROW = ("!!(document.activeElement && document.activeElement.closest && "
                   "document.activeElement.closest('[data-ui=media-row-item]') && "
                   "document.activeElement.closest('[data-ui=media-row]')"
@@ -212,6 +327,14 @@ class Checks:
             text += self.eval("window.__scrollRec.chunk(%d)" % i) or ""
         return json.loads(text) if text else []
 
+    def take_probe(self):
+        """What the focusin probe found since markNow(): {"mark": ..., "probes": [...]}."""
+        length = int(self.eval("window.__scrollRec.takeProbe()") or 0)
+        text = ""
+        for i in range(0, (length + CHUNK - 1) // CHUNK):
+            text += self.eval("window.__scrollRec.chunk(%d)" % i) or ""
+        return json.loads(text) if text else {"mark": None, "probes": []}
+
     def focus_box(self):
         return self.eval_json(FOCUS_BOX)
 
@@ -223,8 +346,38 @@ class Checks:
     def add(self, lite, name, passed, detail, trace):
         self.results.append({"lite": lite, "check": name, "passed": bool(passed),
                              "detail": detail, "trace": trace})
-        print("  lite %-3s %-10s %s  %s" % (lite, name, "PASS" if passed else "FAIL", detail),
+        print("  lite %-3s %-13s %s  %s" % (lite, name, "PASS" if passed else "FAIL", detail),
               flush=True)
+
+    def begin(self):
+        """Start recording; the frame before the first press, so its first frame counts too."""
+        self.eval("window.__scrollRec.start()")
+        self.walk.run("wait 0.2")
+        return self.take_frames()[-1:]
+
+    def press_checked(self, key, number, last_frame, fields, problems):
+        """One key press under the bounded-draw and focusin-probe rules.
+
+        Returns (the press's trace, the frame to measure the next press from, focus box)."""
+        self.eval("window.__scrollRec.markNow()")
+        self.press(key)
+        frames = self.take_frames()
+        probe = self.take_probe()
+        box = self.focus_box()
+        record = {"press": number, "key": key, "frames": frames, "focus": box, "probe": probe}
+        series = last_frame + frames
+        for field in fields:
+            worst, at, low, high = overshoot(series, field)
+            record["over_" + field] = worst
+            if worst > DRAW_TOLERANCE:
+                problems.append("press %d: %s went %.0f px past [%.0f, %.0f] (frame %d)"
+                                % (number, field, worst, low, high, at))
+        for problem in probe_problems(probe):
+            problems.append("press %d: %s" % (number, problem))
+        off = outside_screen(box)
+        if off:
+            problems.append("press %d: focus %s" % (number, off))
+        return record, frames[-1:] or last_frame, box
 
 
 def outside_screen(box):
@@ -239,7 +392,8 @@ def outside_screen(box):
     if box["bottom"] > box["viewH"] + EDGE_TOLERANCE:
         reasons.append("bottom %.0f past the screen's %d" % (box["bottom"], box["viewH"]))
     if box["clipLeft"] is not None and box["left"] < box["clipLeft"] - EDGE_TOLERANCE:
-        reasons.append("cut off by its row's left edge")
+        reasons.append("cut off by its row's left edge (%.0f < %.0f)"
+                       % (box["left"], box["clipLeft"]))
     if box["clipRight"] is not None and box["right"] > box["clipRight"] + EDGE_TOLERANCE:
         reasons.append("cut off by its row's right edge (%.0f > %.0f)"
                        % (box["right"], box["clipRight"]))
@@ -261,36 +415,80 @@ def moves_back(frames, field):
     return worst, at
 
 
+def overshoot(frames, field):
+    """How far `field` strays outside [before, after] of a press, at which frame, and the bounds.
+
+    `before` is the first frame's value (the last one before the press), `after` the last
+    (settled). Frames without the field are left out."""
+    values = [(i, f.get(field)) for i, f in enumerate(frames) if f.get(field) is not None]
+    if len(values) < 2:
+        return 0.0, -1, 0.0, 0.0
+    low = min(values[0][1], values[-1][1])
+    high = max(values[0][1], values[-1][1])
+    worst = 0.0
+    at = -1
+    for i, value in values:
+        out = max(low - value, value - high, 0.0)
+        if out > worst:
+            worst = out
+            at = i
+    return worst, at, low, high
+
+
+def probe_problems(probe):
+    """Where the focusin probe found a scroll position other than before the press."""
+    mark = probe.get("mark") if probe else None
+    if not mark:
+        return ["the focusin probe was not armed"]
+    problems = []
+    for found in probe.get("probes", []):
+        for i, (was, now) in enumerate(zip(mark["rows"], found["rows"])):
+            if abs(now - was) > PROBE_TOLERANCE:
+                problems.append("at focusin row %d%s was at scrollLeft %.0f, before the press %.0f"
+                                % (i + 1, " (focus's)" if i == found.get("row") else "", now, was))
+        for field, name in (("snapTop", "the rows' box scrollTop"), ("winY", "window.scrollY")):
+            was, now = mark.get(field), found.get(field)
+            if was is not None and now is not None and abs(now - was) > PROBE_TOLERANCE:
+                problems.append("at focusin %s was %.0f, before the press %.0f" % (name, now, was))
+    return problems
+
+
+def summed(problems, limit=4):
+    detail = "; ".join(problems[:limit])
+    if len(problems) > limit:
+        detail += "; ... %d problems in all" % len(problems)
+    return detail
+
+
+ROW_FIELDS = ("rowDrawn", "snapDrawn", "pageDrawn")
+PAGE_FIELDS = ("snapDrawn", "pageDrawn")
+
+
 def check_row_right(checks, lite):
     row = checks.eval(FOCUS_LONG_ROW)
     checks.walk.run("wait %g" % FOCUS_SETTLE)
     if row is None or row < 0:
         checks.add(lite, "row-right", False, "no home row with %d+ titles" % MIN_ROW_TITLES, [])
         return
-    checks.eval("window.__scrollRec.start()")
+    last_frame = checks.begin()
     presses = []
     problems = []
-    checks.walk.run("wait 0.2")
-    # The frame before the press, so a jump back on its first frame counts too.
-    last_frame = checks.take_frames()[-1:]
     box = checks.focus_box()
     presses.append({"press": 0, "frames": last_frame, "focus": box})
     for number in range(1, RIGHT_PRESSES + 1):
         was = box["index"] if box else -1
-        checks.press("Right")
-        frames = checks.take_frames()
-        back_left, _ = moves_back(last_frame + frames, "rowLeft")
-        back_drawn, at = moves_back(last_frame + frames, "rowDrawn")
-        last_frame = frames[-1:] or last_frame
-        box = checks.focus_box()
-        off = outside_screen(box)
-        presses.append({"press": number, "frames": frames, "focus": box,
-                        "back_scrollLeft": back_left, "back_drawn": back_drawn})
+        before = last_frame
+        record, last_frame, box = checks.press_checked("Right", number, last_frame, ROW_FIELDS,
+                                                       problems)
+        series = before + record["frames"]
+        back_left, _ = moves_back(series, "rowLeft")
+        back_drawn, at = moves_back(series, "rowDrawn")
+        record["back_scrollLeft"] = back_left
+        record["back_drawn"] = back_drawn
+        presses.append(record)
         if back_left > BACK_TOLERANCE or back_drawn > BACK_TOLERANCE:
             problems.append("press %d: row moved back %.0f px (scrollLeft) / %.0f px (drawn, frame %d)"
                             % (number, back_left, back_drawn, at))
-        if off:
-            problems.append("press %d: focus %s" % (number, off))
         # A skipped card is one a remote cannot reach.
         if box and box["index"] != was + 1:
             problems.append("press %d: focus went from card %d to card %d"
@@ -298,35 +496,139 @@ def check_row_right(checks, lite):
     checks.eval("window.__scrollRec.stop()")
     checks.shot("lite-%s-row-right" % lite)
     last = presses[-1]["focus"] if presses else None
-    detail = "; ".join(problems[:4]) if problems else (
+    detail = summed(problems) if problems else (
         "15 presses, focus on card %d, row at %.0f px" %
         (last["index"] + 1 if last else 0, presses[-1]["frames"][-1].get("rowLeft", 0)
          if presses and presses[-1]["frames"] else 0))
-    if len(problems) > 4:
-        detail += "; ... %d problems in all" % len(problems)
     checks.add(lite, "row-right", not problems, detail, presses)
 
 
-def check_rows_down(checks, lite):
+def check_row_left(checks, lite):
+    """From where row-right left focus (card 16), Left back to card 1."""
+    box = checks.focus_box()
+    if not box or box["index"] != RIGHT_PRESSES:
+        checks.add(lite, "row-left", False, "row-right did not leave focus on card %d (on %s)"
+                   % (RIGHT_PRESSES + 1, box["index"] + 1 if box else "nothing"), [])
+        return
+    last_frame = checks.begin()
+    presses = [{"press": 0, "frames": last_frame, "focus": box}]
+    problems = []
+    for number in range(1, RIGHT_PRESSES + 1):
+        was = box["index"] if box else -1
+        record, last_frame, box = checks.press_checked("Left", number, last_frame, ROW_FIELDS,
+                                                       problems)
+        presses.append(record)
+        if box and box["index"] != was - 1:
+            problems.append("press %d: focus went from card %d to card %d"
+                            % (number, was + 1, box["index"] + 1))
+    checks.eval("window.__scrollRec.stop()")
+    checks.shot("lite-%s-row-left" % lite)
+    if box and box["index"] == 0 and box["rowLeft"] is not None and abs(box["rowLeft"]) > 1:
+        problems.append("on card 1 the row stayed at scrollLeft %.0f, not 0" % box["rowLeft"])
+    detail = summed(problems) if problems else (
+        "15 presses back to card %d, row at %.0f px" % (box["index"] + 1, box["rowLeft"]))
+    checks.add(lite, "row-left", not problems, detail, presses)
+
+
+def focus_first_row(checks):
     checks.eval(FOCUS_LONG_ROW.replace("items.length < %d" % MIN_ROW_TITLES, "items.length < 1"))
     checks.walk.run("wait %g" % FOCUS_SETTLE)
-    checks.eval("window.__scrollRec.start()")
+
+
+def check_rows_down(checks, lite):
+    focus_first_row(checks)
+    last_frame = checks.begin()
     presses = []
     problems = []
+    landings = {}
     rows = checks.eval("document.querySelectorAll('[data-ui=home-rows] [data-ui=media-row]').length")
     for number in range(1, max(2, int(rows or 0))):
-        checks.press("Down")
-        frames = checks.take_frames()
-        box = checks.focus_box()
-        presses.append({"press": number, "frames": frames, "focus": box})
-        off = outside_screen(box)
-        if off:
-            problems.append("press %d: focus %s" % (number, off))
+        record, last_frame, box = checks.press_checked("Down", number, last_frame, PAGE_FIELDS,
+                                                       problems)
+        presses.append(record)
+        if box:
+            landings[box["rowIndex"]] = box["top"]
     checks.eval("window.__scrollRec.stop()")
     checks.shot("lite-%s-rows-down" % lite)
-    detail = "; ".join(problems) if problems else "%d Down presses through %s rows" % (
+    detail = summed(problems) if problems else "%d Down presses through %s rows" % (
         len(presses), rows)
     checks.add(lite, "rows-down", not problems, detail, presses)
+    return len(presses), landings
+
+
+def check_rows_up(checks, lite, count):
+    """From where rows-down left focus, Up as many times: back on the top row."""
+    box = checks.focus_box()
+    if not box or box["rowIndex"] < 1 or not count:
+        checks.add(lite, "rows-up", False, "rows-down did not leave focus below the top row", [])
+        return
+    last_frame = checks.begin()
+    presses = [{"press": 0, "frames": last_frame, "focus": box}]
+    problems = []
+    for number in range(1, count + 1):
+        was = box["rowIndex"] if box else -1
+        record, last_frame, box = checks.press_checked("Up", number, last_frame, PAGE_FIELDS,
+                                                       problems)
+        presses.append(record)
+        if box and box["rowIndex"] != was - 1:
+            problems.append("press %d: focus went from row %d to row %d"
+                            % (number, was + 1, box["rowIndex"] + 1))
+    checks.eval("window.__scrollRec.stop()")
+    checks.shot("lite-%s-rows-up" % lite)
+    detail = summed(problems) if problems else "%d Up presses back to row %d" % (
+        count, box["rowIndex"] + 1)
+    checks.add(lite, "rows-up", not problems, detail, presses)
+
+
+def check_quick_down(checks, lite, landings):
+    """Two quick Down presses, each scrolling during the other's eased jump, land row 4
+    where single presses do (`landings`: rows-down's focused card top per row)."""
+    focus_first_row(checks)
+    checks.press("Down")
+    start = checks.focus_box()
+    last_frame = checks.begin()
+    checks.walk.run("key Down")
+    checks.walk.run("wait %g" % QUICK_GAP)
+    checks.walk.run("key Down")
+    checks.walk.run("wait %g" % QUICK_SETTLE)
+    frames = checks.take_frames()
+    box = checks.focus_box()
+    place = checks.eval_json(SNAP_PLACE)
+    checks.eval("window.__scrollRec.stop()")
+    checks.shot("lite-%s-quick-down" % lite)
+    trace = [{"press": 1, "key": "Down Down", "frames": frames, "focus": box, "place": place}]
+    problems = []
+    target = 3
+    if not start or start["rowIndex"] != target - 2:
+        problems.append("one Down from the top row left focus on row %s, not row %d"
+                        % (start["rowIndex"] + 1 if start else "-", target - 1))
+    elif not box or box["rowIndex"] != target:
+        problems.append("two quick Down presses moved focus to row %s, not row %d"
+                        % (box["rowIndex"] + 1 if box else "-", target + 1))
+    elif target not in landings:
+        problems.append("rows-down did not reach row %d to compare with" % (target + 1))
+    else:
+        miss = box["top"] - landings[target]
+        if abs(miss) > LANDING_TOLERANCE:
+            problems.append("row %d settled with its card at y %.1f, single presses put it at "
+                            "%.1f (off by %+.1f)" % (target + 1, box["top"], landings[target], miss))
+    if place is not None:
+        miss = place["offset"] - SNAP_LINE
+        if place["scrollTop"] < place["maxTop"] - 1 and abs(miss) > SNAP_TOLERANCE:
+            problems.append("row settled %.1f px below the rows' box top, not %d (off by %+.1f)"
+                            % (place["offset"], SNAP_LINE, miss))
+    for field in PAGE_FIELDS:
+        worst, at, low, high = overshoot(last_frame + frames, field)
+        if worst > DRAW_TOLERANCE:
+            problems.append("%s went %.0f px past [%.0f, %.0f] (frame %d)"
+                            % (field, worst, low, high, at))
+    off = outside_screen(box)
+    if off:
+        problems.append("focus " + off)
+    detail = summed(problems) if problems else (
+        "row %d settled with its card at y %.1f, as single presses put it"
+        % (target + 1, box["top"]))
+    checks.add(lite, "quick-down", not problems, detail, trace)
 
 
 def open_series(checks):
@@ -350,32 +652,59 @@ def check_episodes(checks, lite):
         if checks.eval(IN_EPISODE_ROW):
             break
         checks.press("Down")
-    checks.eval("window.__scrollRec.start()")
+    last_frame = checks.begin()
     presses = []
+    problems = []
     box = checks.focus_box()
     for number in range(1, RIGHT_PRESSES + 1):
         if box and box["count"] and box["index"] == box["count"] - 1:
             break
-        checks.press("Right")
-        frames = checks.take_frames()
-        box = checks.focus_box()
-        presses.append({"press": number, "frames": frames, "focus": box})
+        record, last_frame, box = checks.press_checked("Right", number, last_frame, ROW_FIELDS,
+                                                       problems)
+        presses.append(record)
     checks.eval("window.__scrollRec.stop()")
     checks.shot("lite-%s-episodes" % lite)
     in_row = checks.eval(IN_EPISODE_ROW)
-    problems = []
     if not in_row:
-        problems.append("focus is not in the episode row")
+        problems.insert(0, "focus is not in the episode row")
     elif box["count"] != EPISODES:
-        problems.append("the episode row has %d cards, expected %d" % (box["count"], EPISODES))
+        problems.insert(0, "the episode row has %d cards, expected %d" % (box["count"], EPISODES))
     elif box["index"] != EPISODES - 1:
-        problems.append("focus stopped on episode %d of %d" % (box["index"] + 1, box["count"]))
-    off = outside_screen(box)
-    if in_row and off:
-        problems.append("focus " + off)
-    detail = "; ".join(problems) if problems else "episode %d of %d focused and on screen" % (
+        problems.insert(0, "focus stopped on episode %d of %d" % (box["index"] + 1, box["count"]))
+    detail = summed(problems) if problems else "episode %d of %d focused and on screen" % (
         box["index"] + 1, box["count"])
     checks.add(lite, "episodes", not problems, detail, presses)
+
+
+def check_episodes_left(checks, lite):
+    """From the last episode, where episodes left focus, Left back to episode 1."""
+    box = checks.focus_box()
+    if not checks.eval(IN_EPISODE_ROW) or not box or box["index"] != EPISODES - 1:
+        checks.add(lite, "episodes-left", False, "episodes did not leave focus on episode %d"
+                   % EPISODES, [])
+        return
+    last_frame = checks.begin()
+    presses = [{"press": 0, "frames": last_frame, "focus": box}]
+    problems = []
+    for number in range(1, EPISODES):
+        was = box["index"] if box else -1
+        record, last_frame, box = checks.press_checked("Left", number, last_frame, ROW_FIELDS,
+                                                       problems)
+        presses.append(record)
+        if box and box["index"] != was - 1:
+            problems.append("press %d: focus went from episode %d to episode %d"
+                            % (number, was + 1, box["index"] + 1))
+    checks.eval("window.__scrollRec.stop()")
+    checks.shot("lite-%s-episodes-left" % lite)
+    if not checks.eval(IN_EPISODE_ROW):
+        problems.insert(0, "focus is not in the episode row")
+    elif box["index"] != 0:
+        problems.insert(0, "focus stopped on episode %d" % (box["index"] + 1))
+    elif box["rowLeft"] is not None and abs(box["rowLeft"]) > 1:
+        problems.append("on episode 1 the row stayed at scrollLeft %.0f, not 0" % box["rowLeft"])
+    detail = summed(problems) if problems else (
+        "%d presses back to episode 1, on screen, row at %.0f px" % (EPISODES - 1, box["rowLeft"]))
+    checks.add(lite, "episodes-left", not problems, detail, presses)
 
 
 def check_preview(checks, lite):
@@ -427,8 +756,15 @@ def run_checks(checks):
             continue
         check_preview(checks, lite)
         check_row_right(checks, lite)
-        check_rows_down(checks, lite)
+        check_row_left(checks, lite)
+        count, landings = check_rows_down(checks, lite)
+        check_rows_up(checks, lite, count)
+        # With lite on nothing eases (reduced motion): glides jump, so there is no
+        # eased layer for a quick second press to measure against.
+        if lite == "off":
+            check_quick_down(checks, lite, landings)
         check_episodes(checks, lite)
+        check_episodes_left(checks, lite)
         back_home(checks)
 
 
@@ -442,11 +778,22 @@ def write_text_log(path, browser, results, stopped_reason):
             frames = press.get("frames", [])
             lefts = [f.get("rowLeft") for f in frames if f.get("rowLeft") is not None]
             drawn = [round(f["rowDrawn"]) for f in frames if f.get("rowDrawn") is not None]
+            snap = [round(f["snapDrawn"]) for f in frames if f.get("snapDrawn") is not None]
             box = press.get("focus") or {}
-            lines.append("   press %2d: %3d frames, scrollLeft %s, drawn %s, focus card %s x %s..%s"
-                         % (press["press"], len(frames), summary(lefts), summary(drawn),
-                            box.get("index", -1) + 1, round(box.get("left", 0)),
-                            round(box.get("right", 0))))
+            line = ("   press %2d%s: %3d frames, scrollLeft %s, drawn %s, focus row %s card %s x %s..%s"
+                    % (press["press"], " " + press["key"] if press.get("key") else "",
+                       len(frames), summary(lefts), summary(drawn), box.get("rowIndex", -1) + 1,
+                       box.get("index", -1) + 1, round(box.get("left", 0)),
+                       round(box.get("right", 0))))
+            if snap and min(snap) != max(snap):
+                line += ", rows' box drawn %s" % summary(snap)
+            if "probe" in press:
+                found = probe_problems(press["probe"])
+                line += ", focusin probe %s" % (
+                    "clean" if not found else "%d off (%s)" % (len(found), found[0]))
+            if press.get("place"):
+                line += ", row %.1f px below the rows' box top" % press["place"]["offset"]
+            lines.append(line)
         lines.append("")
     if stopped_reason:
         lines.append("Stopped early: " + stopped_reason)
@@ -522,8 +869,8 @@ def main():
     print("Checks passed: %d of %d%s" % (passed, len(results),
                                         "" if not stopped_reason else " (" + stopped_reason + ")"))
     print("Log: %s" % (shots_dir / "scroll.txt"))
-    # Two lite settings, four checks each.
-    if stopped_reason or passed != len(results) or len(results) != 8:
+    # Two lite settings: seven checks with lite on, eight with lite off (quick-down).
+    if stopped_reason or passed != len(results) or len(results) != EXPECTED_CHECKS:
         return 1
     return 0
 

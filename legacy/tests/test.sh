@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # The legacy TV build's small test set. Plain output, one line per check.
-#   unit     the overlay's own node --test files (lite mode and its switch, BigInt stand-in)
+#   unit     the overlay's own node --test files (lite mode and its switch, BigInt stand-in,
+#            the prelude's stand-ins and its Chromium 63 syntax)
 #   static   the built JS and CSS hold nothing Chromium 63 cannot parse or lacks
 #   boot     Chromium 63 loads the app at the TV's 1280x720 CSS viewport with no
 #            uncaught error and #root gets children
 #   walk     the remote-key walk (walk.sh) reaches every step, no uncaught errors,
 #            focus moves when keys are pressed
 #   scroll   the scroll walk (walk.sh --walk scroll, scroll.py), lite on and off: a home
-#            row never moves back on Right presses and keeps focus on screen, Down through
-#            the home rows keeps focus on screen, the 12th episode of a season is reachable
+#            row never moves back on Right presses and keeps focus on screen, Left back to
+#            card 1 keeps it on screen, Down and Up through the home rows keep focus on
+#            screen, the 12th episode of a season is reachable and Left goes back to the 1st,
+#            two quick Down presses land on the snap line (lite off); on every press nothing
+#            is drawn past its target and focus handlers find the scroll as it was before
 #   switch   the lite switch in the app (walk.sh --walk switch, switch.py): the start hint,
 #            the panel on Play/Pause, the panel keeps keys from the app, OK turns lite off
 #            and on with a reload, the player keeps Play/Pause
@@ -26,7 +30,8 @@ BOOT_WAIT=20
 # The CSS viewport a TV lays the app out at (packages/web/src/lib/tv.ts: width=1280).
 TV_VIEWPORT="1280x720"
 UNIT_TESTS=("$LEGACY_DIR/lite/reduced-motion.test.mjs" "$LEGACY_DIR/lite/lite-prelude.test.mjs"
-  "$LEGACY_DIR/js/no-bigint-loader.test.mjs" "$LEGACY_DIR/lite/lite-switch.test.mjs")
+  "$LEGACY_DIR/js/no-bigint-loader.test.mjs" "$LEGACY_DIR/lite/lite-switch.test.mjs"
+  "$LEGACY_DIR/prelude/prelude.test.mjs")
 
 if [ $# -gt 1 ]; then
   echo "Usage: legacy/tests/test.sh [STAGED_DIR]" >&2
