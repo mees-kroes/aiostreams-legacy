@@ -89,6 +89,10 @@ export function addGridFallbacks(root: Root): void {
     let placeItemsDecl: Declaration | null = null;
     let placeContentDecl: Declaration | null = null;
     let placeSelfDecl: Declaration | null = null;
+    let alignItemsDecl: Declaration | null = null;
+    let alignContentDecl: Declaration | null = null;
+    let justifyContentDecl: Declaration | null = null;
+    let alignSelfDecl: Declaration | null = null;
     let justifyItemsDecl: Declaration | null = null;
     let justifySelfDecl: Declaration | null = null;
 
@@ -104,9 +108,33 @@ export function addGridFallbacks(root: Root): void {
       else if (prop === 'place-items') placeItemsDecl = node;
       else if (prop === 'place-content') placeContentDecl = node;
       else if (prop === 'place-self') placeSelfDecl = node;
+      else if (prop === 'align-items') alignItemsDecl = node;
+      else if (prop === 'align-content') alignContentDecl = node;
+      else if (prop === 'justify-content') justifyContentDecl = node;
+      else if (prop === 'align-self') alignSelfDecl = node;
       else if (prop === 'justify-items') justifyItemsDecl = node;
       else if (prop === 'justify-self') justifySelfDecl = node;
     });
+
+    // LightningCSS expands Tailwind's place-* shorthands into align-*/justify-* longhand pairs
+    // before lowerStylesheet runs, so recognise both shorthand and expanded forms.
+    const dispVal = displayDecl ? (displayDecl as Declaration).value.trim().toLowerCase() : '';
+    const aiVal = alignItemsDecl ? (alignItemsDecl as Declaration).value.trim().toLowerCase() : '';
+    const jiVal = justifyItemsDecl ? (justifyItemsDecl as Declaration).value.trim().toLowerCase() : '';
+    const acVal = alignContentDecl ? (alignContentDecl as Declaration).value.trim().toLowerCase() : '';
+    const jcVal = justifyContentDecl ? (justifyContentDecl as Declaration).value.trim().toLowerCase() : '';
+    const asVal = alignSelfDecl ? (alignSelfDecl as Declaration).value.trim().toLowerCase() : '';
+    const jsVal = justifySelfDecl ? (justifySelfDecl as Declaration).value.trim().toLowerCase() : '';
+
+    const piVal =
+      (placeItemsDecl ? (placeItemsDecl as Declaration).value.trim().toLowerCase() : '') ||
+      (aiVal && jiVal && aiVal === jiVal ? aiVal : '');
+    const pcVal =
+      (placeContentDecl ? (placeContentDecl as Declaration).value.trim().toLowerCase() : '') ||
+      (acVal === 'center' && jcVal === 'center' ? 'center' : '');
+    const psVal =
+      (placeSelfDecl ? (placeSelfDecl as Declaration).value.trim().toLowerCase() : '') ||
+      (asVal && jsVal && asVal === jsVal ? asVal : '');
 
     if (
       !displayDecl &&
@@ -114,11 +142,13 @@ export function addGridFallbacks(root: Root): void {
       !colSpanDecl &&
       !flowDecl &&
       !autoColsDecl &&
-      !placeItemsDecl &&
-      !placeContentDecl &&
-      !placeSelfDecl &&
+      !piVal &&
+      !pcVal &&
+      !psVal &&
       !justifyItemsDecl &&
-      !justifySelfDecl
+      !justifySelfDecl &&
+      asVal !== 'start' &&
+      asVal !== 'end'
     ) {
       return;
     }
@@ -127,10 +157,6 @@ export function addGridFallbacks(root: Root): void {
 
     // Combined centered grid container (e.g. `#splash { display: grid; place-items: center; }`):
     // center children directly without forcing `> * { width: 100% }`.
-    const dispVal = displayDecl ? (displayDecl as Declaration).value.trim().toLowerCase() : '';
-    const piVal = placeItemsDecl ? (placeItemsDecl as Declaration).value.trim().toLowerCase() : '';
-    const pcVal = placeContentDecl ? (placeContentDecl as Declaration).value.trim().toLowerCase() : '';
-
     if (displayDecl && (piVal === 'center' || pcVal === 'center')) {
       const imp = (displayDecl as Declaration).important;
       bucket.rules.push(
@@ -292,8 +318,10 @@ export function addGridFallbacks(root: Root): void {
       );
     }
 
-    if (placeItemsDecl) {
+    let handledPlaceItems = false;
+    if (piVal) {
       if (piVal === 'center') {
+        handledPlaceItems = true;
         bucket.rules.push(
           makeRule(sels, [
             ['align-items', 'center'],
@@ -309,6 +337,7 @@ export function addGridFallbacks(root: Root): void {
           )
         );
       } else if (piVal === 'start') {
+        handledPlaceItems = true;
         bucket.rules.push(
           makeRule(sels, [
             ['align-items', 'flex-start'],
@@ -316,6 +345,7 @@ export function addGridFallbacks(root: Root): void {
           ])
         );
       } else if (piVal === 'end') {
+        handledPlaceItems = true;
         bucket.rules.push(
           makeRule(sels, [
             ['align-items', 'flex-end'],
@@ -323,13 +353,15 @@ export function addGridFallbacks(root: Root): void {
           ])
         );
       } else if (piVal === 'baseline') {
+        handledPlaceItems = true;
         bucket.rules.push(makeRule(sels, [['align-items', 'baseline']]));
       } else if (piVal === 'stretch' || piVal === 'stretch stretch') {
+        handledPlaceItems = true;
         bucket.rules.push(makeRule(sels, [['align-items', 'stretch']]));
       }
     }
 
-    if (placeContentDecl && pcVal === 'center') {
+    if (pcVal === 'center') {
       bucket.rules.push(
         makeRule(sels, [
           ['align-items', 'center'],
@@ -347,9 +379,10 @@ export function addGridFallbacks(root: Root): void {
       );
     }
 
-    if (placeSelfDecl) {
-      const psVal = (placeSelfDecl as Declaration).value.trim().toLowerCase();
+    let handledPlaceSelf = false;
+    if (psVal) {
       if (psVal === 'center') {
+        handledPlaceSelf = true;
         bucket.rules.push(
           makeRule(sels, [
             ['align-self', 'center'],
@@ -358,6 +391,7 @@ export function addGridFallbacks(root: Root): void {
           ])
         );
       } else if (psVal === 'start') {
+        handledPlaceSelf = true;
         bucket.rules.push(
           makeRule(sels, [
             ['align-self', 'flex-start'],
@@ -366,19 +400,26 @@ export function addGridFallbacks(root: Root): void {
           ])
         );
       } else if (psVal === 'end') {
-        bucket.rules.push(makeRule(sels, [['align-self', 'flex-end']]));
+        handledPlaceSelf = true;
+        bucket.rules.push(
+          makeRule(sels, [
+            ['align-self', 'flex-end'],
+            ['margin-left', 'auto'],
+            ['margin-right', '0'],
+          ])
+        );
       }
+    } else if (asVal === 'start' || asVal === 'end') {
+      bucket.rules.push(makeRule(sels, [['align-self', asVal === 'start' ? 'flex-start' : 'flex-end']]));
     }
 
-    if (justifyItemsDecl) {
-      const jiVal = (justifyItemsDecl as Declaration).value.trim().toLowerCase();
+    if (justifyItemsDecl && !handledPlaceItems) {
       if (jiVal === 'start') bucket.rules.push(makeRule(sels, [['justify-content', 'flex-start']]));
       else if (jiVal === 'end') bucket.rules.push(makeRule(sels, [['justify-content', 'flex-end']]));
       else if (jiVal === 'center') bucket.rules.push(makeRule(sels, [['justify-content', 'center']]));
     }
 
-    if (justifySelfDecl) {
-      const jsVal = (justifySelfDecl as Declaration).value.trim().toLowerCase();
+    if (justifySelfDecl && !handledPlaceSelf) {
       if (jsVal === 'start') bucket.rules.push(makeRule(sels, [['margin-right', 'auto']]));
       else if (jsVal === 'end') bucket.rules.push(makeRule(sels, [['margin-left', 'auto']]));
       else if (jsVal === 'center') {

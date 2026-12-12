@@ -322,12 +322,20 @@ def check_discover_grid(checks):
 
 
 def check_episodes_and_modal(checks):
-    # Return to Home and open Fixture Series.
+    # Return to Home and scroll down to mount Row 3 (Fixture Shows / Fixture Series).
     walk_module.open_rail_page(checks.walk, "home")
     checks.walk.wait_for(30, "[data-ui=home-rows] [data-ui=media-row-item]")
-    checks.walk.run("wait 1.5")
+    checks.walk.run("wait 1.0")
+    checks.eval("(function () { var el = %s; if (el) el.focus(); return !!el; })()" % walk_module.FIRST_POSTER)
+    checks.walk.run("wait 0.4")
 
-    series_focused = checks.eval(FOCUS_SERIES)
+    series_focused = bool(checks.eval(FOCUS_SERIES))
+    for _ in range(8):
+        if series_focused:
+            break
+        checks.walk.run("key Down")
+        checks.walk.run("wait 0.8")
+        series_focused = bool(checks.eval(FOCUS_SERIES))
     series_opened = False
     if series_focused:
         checks.walk.run("wait 0.5")

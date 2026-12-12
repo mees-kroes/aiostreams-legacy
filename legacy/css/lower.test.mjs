@@ -450,6 +450,114 @@ test('CSS Grid fallback cascade order: hand-written @supports overrides at end o
   assert.ok(settingsIdx > lastUtilityIdx, 'hand-written .grid-cols-[240px,1fr] must come AFTER generated utilities');
 });
 
+test('CSS Grid fallback: handles LightningCSS-expanded place-content/place-items/place-self longhands', () => {
+  const expanded = [
+    '.grid { display: grid; }',
+    '.place-content-center { align-content: center; justify-content: center; }',
+    '.place-items-center { align-items: center; justify-items: center; }',
+    '.place-items-start { align-items: start; justify-items: start; }',
+    '.place-items-end { align-items: end; justify-items: end; }',
+    '.place-self-center { align-self: center; justify-self: center; }',
+    '@media (min-width: 640px) { .sm\\:place-self-start { align-self: start; justify-self: start; } }',
+    '#splash { display: grid; align-items: center; justify-items: center; }',
+  ].join('\n');
+
+  const out = lowerStylesheet(expanded);
+  const root = postcss.parse(out);
+  const supportsRules = [];
+  root.walkRules((rule) => {
+    if (insideSupportsNotGrid(rule)) supportsRules.push(rule);
+  });
+
+  // .place-content-center must set align-items: center AND reset .grid.place-content-center > *
+  assert.ok(
+    supportsRules.some(
+      (r) =>
+        splitSelectors(r.selector).includes('.place-content-center') &&
+        declMap(r).some(([p, v]) => p === 'align-items' && v === 'center') &&
+        declMap(r).some(([p, v]) => p === 'justify-content' && v === 'center')
+    ),
+    'expanded .place-content-center missing align-items/justify-content: center'
+  );
+  assert.ok(
+    supportsRules.some(
+      (r) =>
+        r.selector.includes('.grid.place-content-center > *') &&
+        declMap(r).some(([p, v]) => p === 'width' && v === 'auto') &&
+        declMap(r).some(([p, v]) => p === 'margin-bottom' && v === '0')
+    ),
+    'expanded .place-content-center missing .grid.place-content-center > * child reset'
+  );
+
+  // .place-items-center must emit .grid.place-items-center > * child reset too
+  assert.ok(
+    supportsRules.some(
+      (r) =>
+        r.selector.includes('.grid.place-items-center > *') &&
+        declMap(r).some(([p, v]) => p === 'width' && v === 'auto') &&
+        declMap(r).some(([p, v]) => p === 'margin-bottom' && v === '0')
+    ),
+    'expanded .place-items-center missing .grid.place-items-center > * child reset'
+  );
+
+  // .place-items-start / .place-items-end must emit flex-start / flex-end (M56 rejects bare start/end)
+  assert.ok(
+    supportsRules.some(
+      (r) =>
+        splitSelectors(r.selector).includes('.place-items-start') &&
+        declMap(r).some(([p, v]) => p === 'align-items' && v === 'flex-start') &&
+        declMap(r).some(([p, v]) => p === 'justify-content' && v === 'flex-start')
+    ),
+    'expanded .place-items-start missing align-items/justify-content: flex-start'
+  );
+  assert.ok(
+    supportsRules.some(
+      (r) =>
+        splitSelectors(r.selector).includes('.place-items-end') &&
+        declMap(r).some(([p, v]) => p === 'align-items' && v === 'flex-end') &&
+        declMap(r).some(([p, v]) => p === 'justify-content' && v === 'flex-end')
+    ),
+    'expanded .place-items-end missing align-items/justify-content: flex-end'
+  );
+
+  // .place-self-center and .sm:place-self-start
+  assert.ok(
+    supportsRules.some(
+      (r) =>
+        splitSelectors(r.selector).includes('.place-self-center') &&
+        declMap(r).some(([p, v]) => p === 'align-self' && v === 'center') &&
+        declMap(r).some(([p, v]) => p === 'margin-left' && v === 'auto')
+    ),
+    'expanded .place-self-center missing align-self: center + auto margins'
+  );
+  assert.ok(
+    supportsRules.some(
+      (r) =>
+        insideMedia(r, /min-width\s*:\s*640px/) &&
+        r.selector.includes('.sm\\:place-self-start') &&
+        declMap(r).some(([p, v]) => p === 'align-self' && v === 'flex-start') &&
+        declMap(r).some(([p, v]) => p === 'margin-left' && v === '0')
+    ),
+    'expanded .sm:place-self-start missing align-self: flex-start + margin reset'
+  );
+
+  // #splash with expanded align-items + justify-items must still stay centered without > * width: 100%
+  assert.ok(
+    supportsRules.some(
+      (r) =>
+        splitSelectors(r.selector).includes('#splash') &&
+        declMap(r).some(([p, v]) => p === 'display' && v === 'flex') &&
+        declMap(r).some(([p, v]) => p === 'align-items' && v === 'center') &&
+        declMap(r).some(([p, v]) => p === 'justify-content' && v === 'center')
+    ),
+    'expanded #splash missing centered flex fallback'
+  );
+  assert.ok(
+    !supportsRules.some((r) => r.selector.includes('#splash > *')),
+    'expanded #splash must not emit #splash > * width: 100%'
+  );
+});
+
 // ---------------------------------------------------------------------------------------------
 // 7. check-lite.mjs invariant: reduced-motion rule and html.legacy-lite copy match after lowering
 
