@@ -14,35 +14,33 @@
    legacy/css/grid.ts inserts generated utility fallbacks BEFORE this @supports block,
    so every rule here overrides utility defaults cleanly. */
 @supports not (display: grid) {
-  /* top-tabs.tsx: grid-cols-[1fr_auto_1fr] keeps nav tabs centered between equal wings. */
+  /* top-tabs.tsx: grid-cols-[1fr_auto_1fr] keeps nav tabs centered between intrinsic wings.
+     Wings MUST keep intrinsic width (not flex: 1) so roomFor() computes positive free width
+     and pill <GlassSurface> elements don't stretch across the bar. */
   .grid-cols-\[1fr_auto_1fr\] {
+    position: relative;
     display: flex;
     flex-wrap: nowrap;
     align-items: center;
+    justify-content: space-between;
   }
-  .grid-cols-\[1fr_auto_1fr\] > * {
+  .grid-cols-\[1fr_auto_1fr\] > *,
+  .grid-cols-\[1fr_auto_1fr\] > :first-child,
+  .grid-cols-\[1fr_auto_1fr\] > .justify-self-start,
+  .grid-cols-\[1fr_auto_1fr\] > [data-ui="top-tabs-end"] {
     flex: 0 0 auto;
     width: auto;
+    margin-left: 0;
+    margin-right: 0;
     margin-bottom: 0;
   }
-  .grid-cols-\[1fr_auto_1fr\] > :first-child,
-  .grid-cols-\[1fr_auto_1fr\] > .justify-self-start {
-    flex: 1 1 0%;
-    width: auto;
-    justify-content: flex-start;
-    margin-right: var(--legacy-column-gap, 1.5rem);
-  }
   .grid-cols-\[1fr_auto_1fr\] > [data-ui="top-tabs-pages"] {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
     flex: 0 0 auto;
     width: auto;
-    margin-right: 0;
-  }
-  .grid-cols-\[1fr_auto_1fr\] > [data-ui="top-tabs-end"] {
-    flex: 1 1 0%;
-    width: auto;
-    justify-content: flex-end;
-    margin-left: var(--legacy-column-gap, 1.5rem);
-    margin-right: 0;
+    margin: 0;
   }
 
   /* settings/page.tsx: 240px sticky sidebar beside fluid settings content. */
@@ -65,7 +63,7 @@
     margin-bottom: 0;
   }
 
-  /* episodes.tsx: mobile 40% thumb + right head + full-width synopsis below. */
+  /* episodes.tsx: shared block container + clearfix; mobile (<640px) 40% thumb + right head + full-width synopsis below. */
   [data-ui="episode-list-item"],
   .grid-cols-\[40\%_minmax\(0\,1fr\)\] {
     display: block;
@@ -76,28 +74,30 @@
     display: block;
     clear: both;
   }
-  [data-ui="episode-list-item"] > [data-ui="episode-image"],
-  .grid-cols-\[40\%_minmax\(0\,1fr\)\] > .sm\:row-span-2 {
-    float: left;
-    width: 40%;
-    flex: none;
-    margin-right: 0;
-    margin-bottom: 0.5rem;
-  }
-  [data-ui="episode-list-item"] > :not([data-ui="episode-image"]):not(.sm\:row-span-2):not(.absolute):not(.col-span-2),
-  .grid-cols-\[40\%_minmax\(0\,1fr\)\] > :not([data-ui="episode-image"]):not(.sm\:row-span-2):not(.absolute):not(.col-span-2) {
-    display: block;
-    width: auto;
-    flex: none;
-    margin-left: calc(40% + 0.75rem);
-    margin-right: 0;
-    margin-bottom: 0.25rem;
-  }
-  [data-ui="episode-list-item"] > .col-span-2,
-  .grid-cols-\[40\%_minmax\(0\,1fr\)\] > .col-span-2 {
-    clear: both;
-    width: 100%;
-    margin-left: 0;
+  @media (max-width: 639.98px) {
+    [data-ui="episode-list-item"] > [data-ui="episode-image"],
+    .grid-cols-\[40\%_minmax\(0\,1fr\)\] > .sm\:row-span-2 {
+      float: left;
+      width: 40%;
+      flex: none;
+      margin-right: 0;
+      margin-bottom: 0.5rem;
+    }
+    [data-ui="episode-list-item"] > :not([data-ui="episode-image"]):not(.sm\:row-span-2):not(.absolute):not(.col-span-2),
+    .grid-cols-\[40\%_minmax\(0\,1fr\)\] > :not([data-ui="episode-image"]):not(.sm\:row-span-2):not(.absolute):not(.col-span-2) {
+      display: block;
+      width: auto;
+      flex: none;
+      margin-left: calc(40% + 0.75rem);
+      margin-right: 0;
+      margin-bottom: 0.25rem;
+    }
+    [data-ui="episode-list-item"] > .col-span-2,
+    .grid-cols-\[40\%_minmax\(0\,1fr\)\] > .col-span-2 {
+      clear: both;
+      width: 100%;
+      margin-left: 0;
+    }
   }
 
   /* episodes.tsx: sm+ 13rem thumbnail floated left spanning head + synopsis rows. */

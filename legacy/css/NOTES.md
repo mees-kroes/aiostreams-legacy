@@ -31,8 +31,8 @@ under `packages/` is edited.
 
 - **Finished stylesheet.** `lower.ts` runs on every emitted `.css` asset in rsbuild's
   `processAssets` stage `dev-tooling`. That stage comes after the lightningcss minimizer, so the
-  minimizer can't merge a stand-in away. The steps run in this order: colours, selectors, values,
-  boxes, gap.
+  minimizer can't merge a stand-in away. The steps run in this order: reduced-motion copy,
+  colours, selectors, values, boxes, gap, grid fallbacks.
 - **index.html inline `<style>`.** `api.modifyHTML` runs the same `lower.ts` on it (the splash
   and `#root[data-arriving]` rules).
 - **sonner's stylesheet.** The toast library injects its CSS from JS at runtime, past the CSS
@@ -45,14 +45,17 @@ under `packages/` is edited.
   it inline into `<head>` with `api.modifyHTMLTags`, so no wrapper or prelude edit is needed.
   To load it from `legacy/prelude/` instead, move it and drop the
   `modifyHTMLTags` call. It is idempotent either way.
-- **`legacy.css`.** Hand-written overrides. It only holds the toaster offset (see below).
-- **`check-css.mjs`.** Asks Chromium 63 itself what it rejects in a built stylesheet. Run it
-  with `node legacy/css/check-css.mjs <out-dir>` after `. legacy/env.sh`.
+- **`legacy.css`.** Hand-written overrides appended after the app's own CSS: the toaster top
+  offset (`@supports not (top: env(safe-area-inset-top))`) and non-uniform CSS Grid fallbacks
+  (`@supports not (display: grid)` for `top-tabs`, `settings`, `episode-list-item`, `player-stats`,
+  and `UI-Modal`).
+- **`check-css.mjs`.** Asks Chromium 56 or 63 itself what it rejects in a built stylesheet. Run it
+  with `node legacy/css/check-css.mjs <out-dir> [--browser 56|63]` after `. legacy/env.sh`.
 
 ## Stand-ins
 
-Each entry gives what M63 lacks, the Chrome version that made the stand-in unnecessary, and
-what the stand-in does.
+Each entry below covers the shared Chromium 56 / 63 stand-ins (in addition to the Chromium 56
+additions above), the Chrome version that made each unnecessary, and what the stand-in does.
 
 ### Colours (`colors.ts`, Chrome 65 / 66)
 

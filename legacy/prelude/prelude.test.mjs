@@ -198,7 +198,17 @@ function makePage(options = {}) {
   }
   function notifyMutations(record) {
     for (const observer of mutationObservers) {
-      if (!observer._connected || !observer._options.childList) continue;
+      if (!observer._connected) continue;
+      if (record.type === 'childList' && !observer._options.childList) continue;
+      if (record.type === 'attributes') {
+        if (!observer._options.attributes) continue;
+        if (
+          Array.isArray(observer._options.attributeFilter) &&
+          !observer._options.attributeFilter.includes(record.attributeName)
+        ) {
+          continue;
+        }
+      }
       const target = observer._target;
       if (target === record.target || (observer._options.subtree && target.contains(record.target))) {
         pendingMutations.push({ observer, records: [record] });
@@ -258,6 +268,12 @@ function makePage(options = {}) {
         return this.top;
       },
     });
+    ClientRect.prototype.toJSON = function toJSON() {
+      return {
+        x: this.x, y: this.y, width: this.width, height: this.height,
+        top: this.top, right: this.right, bottom: this.bottom, left: this.left,
+      };
+    };
   }
 
   class NativeDOMRectReadOnly {
@@ -305,22 +321,33 @@ function makePage(options = {}) {
     _save(list) {
       this._el.attributes.class = list.join(' ');
     }
+    _validate(token) {
+      const s = String(token);
+      if (!s) throw new DOMException('The token provided must not be empty.', 'SyntaxError');
+      if (/\s/.test(s)) {
+        throw new DOMException(
+          "The token provided ('" + s + "') contains HTML space characters, which are not valid in tokens.",
+          'InvalidCharacterError'
+        );
+      }
+      return s;
+    }
     get length() {
       return this._list().length;
     }
     contains(token) {
-      return this._list().includes(String(token));
+      return this._list().includes(this._validate(token));
     }
     add(...tokens) {
+      const validated = tokens.map((t) => this._validate(t));
       const list = this._list();
-      for (const token of tokens) {
-        const s = String(token);
-        if (s && !list.includes(s)) list.push(s);
+      for (const s of validated) {
+        if (!list.includes(s)) list.push(s);
       }
       this._save(list);
     }
     remove(...tokens) {
-      const drop = new Set(tokens.map(String));
+      const drop = new Set(tokens.map((t) => this._validate(t)));
       this._save(this._list().filter((t) => !drop.has(t)));
     }
     toggle(token, force) {
@@ -347,15 +374,37 @@ function makePage(options = {}) {
   }
 
   // -- tiny selector matcher for 60-selectors & :focus-within -------------------------------------
+  function stripQuotedStrings(text) {
+    let out = '';
+    let i = 0;
+    while (i < text.length) {
+      const ch = text[i];
+      if (ch === '\\') {
+        i += 2;
+      } else if (ch === '"' || ch === "'") {
+        const q = ch;
+        i++;
+        while (i < text.length && text[i] !== q) {
+          i += text[i] === '\\' ? 2 : 1;
+        }
+        i++;
+      } else {
+        out += ch;
+        i++;
+      }
+    }
+    return out;
+  }
   function validateSelector(selector) {
     const text = String(selector);
-    if (!text.trim() || /:{3,}/.test(text)) {
+    const unquoted = stripQuotedStrings(text);
+    if (!text.trim() || /:{3,}|[?]/.test(unquoted)) {
       throw new SyntaxError("'" + text + "' is not a valid selector.");
     }
-    if (!nativeFocusWithin && /:focus-within\b/.test(text)) {
+    if (!nativeFocusWithin && /:focus-within(?![-\w])/.test(unquoted)) {
       throw new SyntaxError("'" + text + "' is not a valid selector.");
     }
-    if (!nativeFocusVisible && /:(?:focus-visible\b|is\(|where\(|has\()/.test(text)) {
+    if (!nativeFocusVisible && /:(?:focus-visible(?![-\w])|is\(|where\(|has\()/.test(unquoted)) {
       throw new SyntaxError("'" + text + "' is not a valid selector.");
     }
   }
@@ -589,6 +638,7 @@ function makePage(options = {}) {
       this.attributes[name] = String(value);
       if (name === 'dir') this.dir = String(value);
       if (name === 'id') this.id = String(value);
+      notifyMutations({ type: 'attributes', target: this, attributeName: name });
     }
     hasAttribute(name) {
       return Object.prototype.hasOwnProperty.call(this.attributes, name);
@@ -597,6 +647,7 @@ function makePage(options = {}) {
       delete this.attributes[name];
       if (name === 'dir') this.dir = '';
       if (name === 'id') this.id = '';
+      notifyMutations({ type: 'attributes', target: this, attributeName: name });
     }
     remove() {
       if (this.parentNode) this.parentNode.removeChild(this);
@@ -840,7 +891,7 @@ function makePage(options = {}) {
       overflowX,
       overflowY,
       overflow: overflowX + ' ' + overflowY,
-      position: 'static',
+      position: (el && el._position) || 'static',
       getPropertyValue(name) {
         const key = camel(name);
         if (key === 'direction') return direction;
@@ -1186,9 +1237,11 @@ function walkTree(node, visit) {
   }
 }
 
-/** True when `slice` starts with a trailing comma after optional whitespace/comments. */
-function startsWithComma(slice) {
-  return slice.replace(/^(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)+/, '').startsWith(',');
+/** True when a parameter/argument slice ends with a trailing comma before its closing `)`. */
+function hasTrailingComma(slice) {
+  const tokens = slice.replace(/\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|\s+/g, '');
+  const head = tokens.includes('=>') ? tokens.slice(0, tokens.indexOf('=>')) : tokens;
+  return head.endsWith(',)');
 }
 
 /** What in `text` Chromium 56 can't run as a plain script, or what S2 rules out; [] when clean. */
@@ -1232,13 +1285,13 @@ function syntaxProblems(text) {
       node.params.length > 0
     ) {
       const last = node.params[node.params.length - 1];
-      if (startsWithComma(text.slice(last.end, node.body.start))) {
+      if (hasTrailingComma(text.slice(last.end, node.body.start))) {
         found.push(at + 'trailing comma in function parameters');
       }
     }
     if ((node.type === 'CallExpression' || node.type === 'NewExpression') && node.arguments.length > 0) {
       const last = node.arguments[node.arguments.length - 1];
-      if (startsWithComma(text.slice(last.end, node.end))) {
+      if (hasTrailingComma(text.slice(last.end, node.end))) {
         found.push(at + 'trailing comma in call arguments');
       }
     }
@@ -1276,12 +1329,16 @@ test('S2: the syntax gate itself catches what Chromium 56 cannot run', () => {
     'async function fa() { for await (var item of list) {} }',
     'async function* ag() { yield 1; }',
     'function f(a,) { return a; }',
+    'function f(a = (1),) { return a; }',
     'foo(1, 2,);',
+    'foo((1),);',
     'new Foo(1, /* comment */ );',
+    'new Foo((1),);',
   ]) {
     assert.notDeepEqual(syntaxProblems(bad), [], 'not caught: ' + bad);
   }
-  const clean = 'var o = { get x() { return 1; }, y: [1, 2,], }; function f(a) { return a || o.x; }';
+  const clean =
+    'var o = { get x() { return 1; }, y: [1, 2,], }; function f(a) { return foo((a)); }';
   assert.deepEqual(syntaxProblems(clean), []);
 });
 
@@ -2522,4 +2579,169 @@ test('M63 60-selectors gating trap: MUST keep native :focus-within on M63 (never
   assert.equal(document.querySelector('.rail:focus-within'), nav);
   // Forces 60-selectors catch/rewrite path via :focus-visible on M63: :focus-within must stay native!
   assert.equal(nav.matches('.rail:focus-within, .other:focus-visible'), true);
+});
+
+// -- Review-fix edge cases for prelude runtime polyfills --------------------------------------
+
+test('15-domrect: ClientRect.prototype.toJSON returns plain rect object and DOMRect()/DOMRectReadOnly() without new throw TypeError', () => {
+  const page = m56Page();
+  const { DOMRect, DOMRectReadOnly } = page.window;
+  const el = page.document.body.appendChild(page.document.createElement('div'));
+  el._rect = { left: 10, top: 20, width: 30, height: 40 };
+  const rect = el.getBoundingClientRect();
+  assert.equal(typeof rect.toJSON, 'function', 'ClientRect.prototype.toJSON missing');
+  assert.deepEqual({ ...rect.toJSON() }, {
+    x: 10,
+    y: 20,
+    width: 30,
+    height: 40,
+    top: 20,
+    right: 40,
+    bottom: 60,
+    left: 10,
+  });
+
+  assert.throws(() => DOMRect(1, 2, 3, 4), { name: 'TypeError' });
+  assert.throws(() => DOMRectReadOnly(1, 2, 3, 4), { name: 'TypeError' });
+});
+
+test('20-dom: DOMTokenList.replace with invalid newToken throws BEFORE removing oldToken', () => {
+  const page = m56Page();
+  const el = page.document.body.appendChild(page.document.createElement('div'));
+  el.classList.add('alpha', 'beta');
+
+  assert.throws(() => el.classList.replace('alpha', 'bad token'), { name: 'InvalidCharacterError' });
+  assert.equal(el.classList.contains('alpha'), true, 'oldToken must not be removed when newToken is invalid');
+  assert.equal(el.classList.contains('beta'), true);
+
+  assert.throws(() => el.classList.replace('alpha', ''), { name: 'SyntaxError' });
+  assert.equal(el.classList.contains('alpha'), true, 'oldToken must not be removed when newToken is empty');
+});
+
+test('21-scroll: Element.scrollTo guards receiver, reads options once, ignores non-finite values; scrollIntoView respects fixed elements and ShadowRoot', () => {
+  const page = m56Page();
+  const { document, window } = page;
+  const el = document.body.appendChild(document.createElement('div'));
+
+  // Receiver guards on Element.prototype.{scrollTo,scroll,scrollBy}.
+  assert.throws(() => window.Element.prototype.scrollTo.call(null, 10, 20), { name: 'TypeError' });
+  assert.throws(() => window.Element.prototype.scroll.call({}, { top: 10 }), { name: 'TypeError' });
+  assert.throws(() => window.Element.prototype.scrollBy.call(window, 10, 20), { name: 'TypeError' });
+
+  // Single getter read & ignoring non-finite values.
+  el.scrollLeft = 15;
+  el.scrollTop = 25;
+  let leftReads = 0;
+  let topReads = 0;
+  el.scrollTo({
+    get left() {
+      leftReads++;
+      return 40;
+    },
+    get top() {
+      topReads++;
+      return NaN;
+    },
+  });
+  assert.equal(leftReads, 1, 'options.left must be read once');
+  assert.equal(topReads, 1, 'options.top must be read once');
+  assert.equal(el.scrollLeft, 40);
+  assert.equal(el.scrollTop, 25, 'NaN top must be ignored rather than zeroing scrollTop');
+
+  el.scrollTo({ left: Infinity, top: -Infinity });
+  assert.equal(el.scrollLeft, 40);
+  assert.equal(el.scrollTop, 25);
+
+  // scrollIntoView on a position: fixed element MUST NOT scroll the viewport or ancestors.
+  const fixedEl = document.body.appendChild(document.createElement('div'));
+  fixedEl._position = 'fixed';
+  fixedEl._rect = { left: 0, top: 900, width: 100, height: 50 };
+  window.scrollTo(0, 120);
+  fixedEl.scrollIntoView({ block: 'center', inline: 'nearest' });
+  assert.equal(window.scrollY, 120, 'scrollIntoView on position: fixed element must not scroll viewport');
+
+  // scrollIntoView walks across a ShadowRoot boundary to scroll a light-DOM ancestor.
+  const scroller = document.body.appendChild(document.createElement('div'));
+  scroller._overflowY = 'auto';
+  scroller._rect = { left: 0, top: 0, width: 300, height: 200 };
+  scroller.clientHeight = 200;
+  scroller.scrollHeight = 1000;
+  const host = scroller.appendChild(document.createElement('div'));
+  const shadow = document.createDocumentFragment();
+  shadow.host = host;
+  const inner = shadow.appendChild(document.createElement('div'));
+  inner.getBoundingClientRect = () =>
+    new window.ClientRect(0, 350 - scroller.scrollTop, 50, 40);
+  inner.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  assert.equal(scroller.scrollTop, 190, 'scrollIntoView must traverse ShadowRoot.host to scroll ancestor');
+});
+
+test('22-focus-within: tracks re-parenting, disabled attribute focus loss, and window blur -> focus restore', () => {
+  const page = m56Page();
+  const { document, window } = page;
+  const navA = document.body.appendChild(document.createElement('nav'));
+  const navB = document.body.appendChild(document.createElement('nav'));
+  const btn = navA.appendChild(document.createElement('button'));
+
+  btn.focus();
+  assert.equal(navA.hasAttribute('data-legacy-focus-within'), true);
+  assert.equal(navB.hasAttribute('data-legacy-focus-within'), false);
+
+  // Re-parent focused button from navA to navB without focusout (both navA and btn stay in document!).
+  navB.appendChild(btn);
+  page.flushMutations();
+  assert.equal(navA.hasAttribute('data-legacy-focus-within'), false, 'old parent must lose data-legacy-focus-within after re-parenting');
+  assert.equal(navB.hasAttribute('data-legacy-focus-within'), true, 'new parent must gain data-legacy-focus-within after re-parenting');
+  assert.equal(btn.hasAttribute('data-legacy-focus-within'), true);
+
+  // Window blur clears chain while document.activeElement stays btn; window focus restores chain.
+  window.dispatchEvent(new window.FocusEvent('blur', { relatedTarget: null }));
+  assert.equal(navB.hasAttribute('data-legacy-focus-within'), false);
+  assert.equal(btn.hasAttribute('data-legacy-focus-within'), false);
+
+  window.dispatchEvent(new window.FocusEvent('focus', { relatedTarget: null }));
+  assert.equal(navB.hasAttribute('data-legacy-focus-within'), true, 'window focus must restore data-legacy-focus-within');
+  assert.equal(btn.hasAttribute('data-legacy-focus-within'), true);
+
+  // Setting `disabled` causes browser to drop activeElement to body without focusout -> cleared via attribute observer.
+  document.activeElement = document.body;
+  btn.setAttribute('disabled', '');
+  page.flushMutations();
+  assert.equal(navB.hasAttribute('data-legacy-focus-within'), false, 'disabled focus loss must clear stale ancestors');
+  assert.equal(btn.hasAttribute('data-legacy-focus-within'), false);
+});
+
+test('50-intl: PluralRules.supportedLocalesOf returns [] for empty list or undefined', () => {
+  const page = m56Page();
+  const { PluralRules } = page.window.Intl;
+  assert.deepEqual([...PluralRules.supportedLocalesOf([])], []);
+  assert.deepEqual([...PluralRules.supportedLocalesOf()], []);
+  assert.deepEqual([...PluralRules.supportedLocalesOf(['en'])], ['en']);
+});
+
+test('60-selectors: preserves quoted strings like [aria-label=":focus-within"] and rethrows SyntaxError on [title=":focus-within"]???', () => {
+  const page = m56Page();
+  const { document } = page;
+  const btn = document.body.appendChild(document.createElement('button'));
+  btn.setAttribute('aria-label', ':focus-within');
+  btn.focus();
+
+  // Attribute value containing ":focus-within" combined with :focus-visible must NOT be corrupted.
+  assert.equal(
+    btn.matches('[aria-label=":focus-within"]:focus-visible'),
+    true,
+    'quoted ":focus-within" inside attribute selector must not be rewritten'
+  );
+  assert.equal(
+    document.querySelector('[aria-label=":focus-within"]:focus-within'),
+    btn,
+    'only unquoted :focus-within should be rewritten, leaving attribute value intact'
+  );
+
+  // Broken selector whose only ":focus-within" is inside a quoted string MUST still throw SyntaxError.
+  assert.throws(
+    () => document.querySelector('[title=":focus-within"]???'),
+    { name: 'SyntaxError' },
+    '60-selectors must not swallow SyntaxError when ":focus-within" is only inside quotes'
+  );
 });

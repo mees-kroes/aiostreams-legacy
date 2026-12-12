@@ -1,7 +1,7 @@
 // Black-box tests for legacy/css/lower.ts (Chromium 56 + Chromium 63 CSS lowering).
 // Run: node --test legacy/css/lower.test.mjs
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +24,7 @@ registerHooks({
 
 const { lowerStylesheet } = await import('./lower.ts');
 const { postcss } = await import('./postcss.ts');
+const { parsesInM56, parsesInM63 } = await import('./selectors.ts');
 const { LITE_CLASS, isReduceMedia } = await import('../lite/reduced-motion.ts');
 
 /** Top-level comma split respecting (), [] and quotes. */
@@ -469,7 +470,7 @@ test('CSS Grid fallback: handles LightningCSS-expanded place-content/place-items
     if (insideSupportsNotGrid(rule)) supportsRules.push(rule);
   });
 
-  // .place-content-center must set align-items: center AND reset .grid.place-content-center > *
+  // .place-content-center must set align-items: center AND reset .grid:not([class*="grid-cols-"]).place-content-center > *
   assert.ok(
     supportsRules.some(
       (r) =>
@@ -482,22 +483,22 @@ test('CSS Grid fallback: handles LightningCSS-expanded place-content/place-items
   assert.ok(
     supportsRules.some(
       (r) =>
-        r.selector.includes('.grid.place-content-center > *') &&
+        r.selector.includes('.grid:not([class*="grid-cols-"]).place-content-center > *') &&
         declMap(r).some(([p, v]) => p === 'width' && v === 'auto') &&
         declMap(r).some(([p, v]) => p === 'margin-bottom' && v === '0')
     ),
-    'expanded .place-content-center missing .grid.place-content-center > * child reset'
+    'expanded .place-content-center missing .grid:not([class*="grid-cols-"]).place-content-center > * child reset'
   );
 
-  // .place-items-center must emit .grid.place-items-center > * child reset too
+  // .place-items-center must emit .grid:not([class*="grid-cols-"]).place-items-center > * child reset too
   assert.ok(
     supportsRules.some(
       (r) =>
-        r.selector.includes('.grid.place-items-center > *') &&
+        r.selector.includes('.grid:not([class*="grid-cols-"]).place-items-center > *') &&
         declMap(r).some(([p, v]) => p === 'width' && v === 'auto') &&
         declMap(r).some(([p, v]) => p === 'margin-bottom' && v === '0')
     ),
-    'expanded .place-items-center missing .grid.place-items-center > * child reset'
+    'expanded .place-items-center missing .grid:not([class*="grid-cols-"]).place-items-center > * child reset'
   );
 
   // .place-items-start / .place-items-end must emit flex-start / flex-end (M56 rejects bare start/end)
@@ -577,4 +578,258 @@ test('check-lite invariant: @media (prefers-reduced-motion: reduce) with #fff3 l
   assert.equal(reduceKeys.length, 1);
   assert.equal(liteKeys.length, 1);
   assert.equal(liteKeys[0], reduceKeys[0], 'declarationKey must match between @media reduce and html.legacy-lite copy');
+});
+
+// ---------------------------------------------------------------------------------------------
+// 8. Review-fix edge cases: grid.ts, values.ts, selectors.ts, css-text.ts, legacy.css
+
+test('grid.ts: explicit non-grid display (display: flex + align-content/justify-content: center) never gets grid fallbacks', () => {
+  const input = [
+    '.grid { display: grid; }',
+    '.toolbar[data-centered] { display: flex; align-content: center; justify-content: center; }',
+    '.inline-bar { display: inline-flex; align-items: center; justify-items: center; }',
+  ].join('\n');
+
+  const out = lowerStylesheet(input);
+  const root = postcss.parse(out);
+  const supportsRules = [];
+  root.walkRules((rule) => {
+    if (insideSupportsNotGrid(rule)) supportsRules.push(rule);
+  });
+
+  assert.equal(
+    supportsRules.some((r) => r.selector.includes('.toolbar')),
+    false,
+    'display: flex rule must not receive grid container or child fallbacks'
+  );
+  assert.equal(
+    supportsRules.some((r) => r.selector.includes('.inline-bar')),
+    false,
+    'display: inline-flex rule must not receive grid fallbacks'
+  );
+});
+
+test('grid.ts: .grid sets flex-direction: row, resets inherited gap vars on gapless grids, and preserves .grid.gap-4', () => {
+  const input = [
+    '.grid { display: grid; }',
+    '.gap-4 { gap: 1rem; }',
+    '@media (min-width: 1280px) { .xl\\:grid { display: grid; } }',
+  ].join('\n');
+
+  const out = lowerStylesheet(input);
+  const root = postcss.parse(out);
+  const supportsRules = [];
+  root.walkRules((rule) => {
+    if (insideSupportsNotGrid(rule)) supportsRules.push(rule);
+  });
+
+  // First rule inside @supports not (display: grid) resets --legacy-*-gap on gapless grids.
+  assert.ok(supportsRules.length > 0);
+  const firstSels = splitSelectors(supportsRules[0].selector);
+  assert.ok(firstSels.includes('.grid:not([class*="gap-"]) > *'), 'missing .grid gapless reset');
+  assert.ok(firstSels.includes('.inline-grid:not([class*="gap-"]) > *'), 'missing .inline-grid gapless reset');
+  const firstDecls = Object.fromEntries(declMap(supportsRules[0]).map(([p, v]) => [p, v]));
+  assert.equal(firstDecls['--legacy-row-gap'], '0px');
+  assert.equal(firstDecls['--legacy-column-gap'], '0px');
+
+  // .grid and responsive .xl:grid set flex-direction: row to reset responsive flex-col xl:grid.
+  for (const sel of ['.grid', '.xl\\:grid']) {
+    const rule = supportsRules.find(
+      (r) => splitSelectors(r.selector).includes(sel) && declMap(r).some(([p, v]) => p === 'display' && v === 'flex')
+    );
+    assert.ok(rule, 'missing flex fallback for ' + sel);
+    assert.ok(
+      declMap(rule).some(([p, v]) => p === 'flex-direction' && v === 'row'),
+      sel + ' fallback must reset flex-direction: row'
+    );
+  }
+
+  // .grid.gap-4 > * still gets flex-gap variables (not matched by :not([class*="gap-"])).
+  let hasGap4Var = false;
+  root.walkRules((rule) => {
+    if (rule.selector.includes('.gap-4>*') && declMap(rule).some(([p, v]) => p === '--legacy-row-gap' && v === '1rem')) {
+      hasGap4Var = true;
+    }
+  });
+  assert.ok(hasGap4Var, '.gap-4>* flex-gap variable rule must remain intact');
+});
+
+test('grid.ts: combined display: grid + cols + place-items: center keeps columns, and grid-cols-2 is not clobbered by place-items-center', () => {
+  const input = [
+    '.grid { display: grid; }',
+    '.grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }',
+    '.place-items-center { place-items: center; }',
+    '.combo { display: grid; grid-template-columns: repeat(2, 1fr); place-items: center; }',
+  ].join('\n');
+
+  const out = lowerStylesheet(input);
+  const root = postcss.parse(out);
+  const supportsRules = [];
+  root.walkRules((rule) => {
+    if (insideSupportsNotGrid(rule)) supportsRules.push(rule);
+  });
+
+  // Utility place-items-center child reset excludes [class*="grid-cols-"] so grid-cols-2 is not clobbered.
+  assert.ok(
+    supportsRules.some((r) => r.selector === '.grid:not([class*="grid-cols-"]).place-items-center > *'),
+    'place-items-center child reset must exclude grid-cols-* containers'
+  );
+  assert.equal(
+    supportsRules.some((r) => r.selector === '.grid.place-items-center > *'),
+    false,
+    'unscoped .grid.place-items-center > * must not be emitted'
+  );
+
+  // Combined rule with grid-template-columns + place-items: center does not early-return:
+  // emits column sizing AND container alignment without width: auto child clobber.
+  const comboColRule = supportsRules.find(
+    (r) => r.selector.includes('.combo.combo > *') && declMap(r).some(([p, v]) => p === 'width' && /calc\(/i.test(v))
+  );
+  assert.ok(comboColRule, '.combo must still emit 2-column width fallback');
+  assert.ok(
+    supportsRules.some(
+      (r) =>
+        splitSelectors(r.selector).includes('.combo') &&
+        declMap(r).some(([p, v]) => p === 'align-items' && v === 'center')
+    ),
+    '.combo must still emit center alignment'
+  );
+  assert.equal(
+    supportsRules.some(
+      (r) => r.selector === '.combo > *' && declMap(r).some(([p, v]) => p === 'width' && v === 'auto')
+    ),
+    false,
+    '.combo must not clobber column widths with width: auto'
+  );
+});
+
+test('grid.ts: base col-span-full / col-span-2 appear AFTER responsive md:grid-cols-4 rules', () => {
+  const input = [
+    '.grid { display: grid; }',
+    '.grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }',
+    '.col-span-full { grid-column: 1 / -1; }',
+    '@media (min-width: 768px) { .md\\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } .md\\:col-span-2 { grid-column: span 2 / span 2; } }',
+  ].join('\n');
+
+  const out = lowerStylesheet(input);
+  const root = postcss.parse(out);
+  const ordered = [];
+  root.walkRules((rule) => {
+    if (insideSupportsNotGrid(rule)) ordered.push(rule);
+  });
+
+  const mdColsIdx = ordered.findIndex((r) => r.selector.includes('.md\\:grid-cols-4'));
+  const colFullIdx = ordered.findIndex((r) => r.selector.includes('.col-span-full'));
+  const mdSpanIdx = ordered.findIndex((r) => r.selector.includes('.md\\:col-span-2'));
+
+  assert.ok(mdColsIdx >= 0 && colFullIdx >= 0 && mdSpanIdx >= 0);
+  assert.ok(colFullIdx > mdColsIdx, 'base .col-span-full must appear AFTER responsive .md:grid-cols-4');
+  assert.ok(mdSpanIdx > colFullIdx, 'responsive .md:col-span-2 must appear AFTER base .col-span-full');
+  assert.ok(insideMedia(ordered[mdSpanIdx], /min-width\s*:\s*768px/), '.md:col-span-2 must stay inside @media');
+});
+
+test('selectors.ts: :root:not(:focus-within) scopes on :root directly and parsesInM63 differs from parsesInM56', () => {
+  const input = ':root:not(:focus-within) .hint { opacity: 0.4; }';
+  const out = lowerStylesheet(input);
+  const root = postcss.parse(out);
+  const selectors = [];
+  root.walkRules((r) => selectors.push(r.selector));
+
+  assert.ok(
+    selectors.some((s) => s === ':root[data-legacy-no-focus-within]:not([data-legacy-focus-within]) .hint'),
+    'expected :root[data-legacy-no-focus-within]:not([data-legacy-focus-within]) .hint, got: ' + selectors.join(' | ')
+  );
+  assert.equal(
+    selectors.some((s) => /html\[data-legacy-no-focus-within\]\s+:root/i.test(s)),
+    false,
+    'must never emit impossible descendant selector html[...] :root'
+  );
+
+  // M56 rejects :focus-within and ::placeholder; M63 accepts both while still rejecting M86+ pseudos.
+  assert.equal(parsesInM56('.a:focus-within'), false);
+  assert.equal(parsesInM63('.a:focus-within'), true);
+  assert.equal(parsesInM56('.a:not(:focus-within)'), false);
+  assert.equal(parsesInM63('.a:not(:focus-within)'), true);
+  assert.equal(parsesInM56('input::placeholder'), false);
+  assert.equal(parsesInM63('input::placeholder'), true);
+  assert.equal(parsesInM63('.a:focus-visible'), false);
+  assert.equal(parsesInM63('.a:has(.b)'), false);
+});
+
+test('values.ts: text-decoration-line rejects invalid "none underline" and accepts valid combinations', () => {
+  const input = [
+    '.bad { text-decoration-line: none underline; }',
+    '.good { text-decoration-line: underline line-through; }',
+  ].join('\n');
+
+  const out = lowerStylesheet(input);
+  const root = postcss.parse(out);
+  const rules = new Map();
+  root.walkRules((r) => rules.set(r.selector, declMap(r)));
+
+  const bad = rules.get('.bad');
+  assert.equal(
+    bad.some(([p]) => p === 'text-decoration'),
+    false,
+    'invalid "none underline" must not emit text-decoration stand-in'
+  );
+  const good = rules.get('.good');
+  assert.ok(
+    good.some(([p, v]) => p === 'text-decoration' && v === 'underline line-through'),
+    'valid "underline line-through" must emit text-decoration stand-in'
+  );
+});
+
+test('css-text.ts / colors.ts: unquoted url(don\'t.png) does not swallow subsequent hex48 or rgb() lowering', () => {
+  const input =
+    ".bg { background-image: url(don't.png), linear-gradient(#11223344, #0000); background-color: rgb(1 2 3 / 50%); }";
+  const out = lowerStylesheet(input);
+  const root = postcss.parse(out);
+  let decls;
+  root.walkRules((r) => {
+    decls = Object.fromEntries(declMap(r).map(([p, v]) => [p, v]));
+  });
+
+  assert.match(decls['background-image'], /url\(don't\.png\)/, "unquoted url(don't.png) must stay intact");
+  assert.doesNotMatch(decls['background-image'], /#11223344/i, '#11223344 after unquoted url() must be lowered');
+  assert.doesNotMatch(decls['background-image'], /#0000\b/, '#0000 after unquoted url() must be lowered');
+  assert.match(decls['background-image'], /rgba\(17,\s*34,\s*51,\s*0\.2667\)/);
+  assert.match(decls['background-image'], /transparent/);
+  assert.equal(decls['background-color'], 'rgba(1, 2, 3, 0.5)');
+});
+
+test('legacy.css: TopTabs wings keep intrinsic width with abspos center tabs, and episode mobile 40% rules are scoped to max-width: 639.98px', () => {
+  const css = readFileSync(new URL('./legacy.css', import.meta.url), 'utf8');
+  const root = postcss.parse(css);
+
+  // TopTabs: wings must not flex-grow (flex: 0 0 auto), pages centered via position: absolute + left: 50% + translateX(-50%).
+  let foundPagesCenter = false;
+  root.walkRules((rule) => {
+    if (!rule.selector.includes('1fr_auto_1fr')) return;
+    const decls = Object.fromEntries(declMap(rule).map(([p, v]) => [p, v]));
+    if (rule.selector.includes('top-tabs-pages')) {
+      foundPagesCenter = true;
+      assert.equal(decls.position, 'absolute');
+      assert.equal(decls.left, '50%');
+      assert.equal(decls.transform, 'translateX(-50%)');
+    } else if (rule.selector.includes('>')) {
+      assert.equal(decls.flex, '0 0 auto', 'TopTabs wings must stay intrinsic width, not flex: 1: ' + rule.selector);
+    }
+  });
+  assert.ok(foundPagesCenter, 'missing centered top-tabs-pages rule in legacy.css');
+
+  // EpisodeListItem: mobile 40% width/margin rules must live inside @media (max-width: 639.98px).
+  let sawMobile40 = false;
+  root.walkRules((rule) => {
+    if (!rule.selector.includes('episode-list-item')) return;
+    const decls = declMap(rule);
+    if (decls.some(([, v]) => v.includes('40%'))) {
+      sawMobile40 = true;
+      assert.ok(
+        insideMedia(rule, /max-width\s*:\s*639\.98px/),
+        'mobile 40% episode-list-item rule must be inside @media (max-width: 639.98px): ' + rule.selector
+      );
+    }
+  });
+  assert.ok(sawMobile40, 'expected mobile 40% episode-list-item rules inside max-width: 639.98px');
 });

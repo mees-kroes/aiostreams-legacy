@@ -7,6 +7,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parse } from 'acorn';
 
 const postcss = createRequire(new URL('../../packages/web/package.json', import.meta.url))('postcss');
@@ -24,16 +25,23 @@ function isJassubWorker(relName) {
   return /(?:^|\/)(?:static\/assets|static\/js\/async)\/jassub-worker[^/]*\.js$/.test(relName);
 }
 
-function parseFile(text, ecmaVersion) {
-  const options = { ecmaVersion, sourceType: 'script', allowHashBang: true };
+/** Classic script parse only (no module fallback: Chromium 56 lacks ES modules). */
+function parseScript(text, ecmaVersion) {
   try {
-    return parse(text, options);
-  } catch {
-    try {
-      return parse(text, { ...options, sourceType: 'module' });
-    } catch (error) {
-      return { error: error.message };
-    }
+    return parse(text, { ecmaVersion, sourceType: 'script', allowHashBang: true });
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
+/** Diagnostic latest-syntax parse (falls back to module only for AST counting after ES2017 script check fails). */
+function parseDiagnostic(text) {
+  const asScript = parseScript(text, 'latest');
+  if (!asScript.error) return asScript;
+  try {
+    return parse(text, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true });
+  } catch (error) {
+    return { error: error.message };
   }
 }
 
@@ -97,8 +105,10 @@ function isGuarded(text, ancestors, node) {
   return false;
 }
 
-function startsWithComma(slice) {
-  return slice.replace(/^(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)+/, '').startsWith(',');
+export function hasTrailingComma(slice) {
+  const tokens = slice.replace(/\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|\s+/g, '');
+  const head = tokens.includes('=>') ? tokens.slice(0, tokens.indexOf('=>')) : tokens;
+  return head.endsWith(',)');
 }
 
 const PROPERTY_ESCAPE = /\\[pP]\{/;
@@ -154,6 +164,91 @@ function add(counter, file, n) {
   counter.where.push(`${file}:${n}`);
 }
 
+export function scanJsText(text) {
+  const old = parseScript(text, 2017);
+  const tree = parseDiagnostic(text);
+  const counts = {
+    parse: old.error ? 1 : 0,
+    unreadable: tree.error ? 1 : 0,
+    importExpr: 0,
+    dotAll: 0,
+    objSpreadRest: 0,
+    forAwait: 0,
+    asyncGen: 0,
+    trailingComma: 0,
+    bigint: 0,
+    call: 0,
+    coreJsBigInt: 0,
+    regex: 0,
+    regexNamed: 0,
+    string: 0,
+    chain: 0,
+    nullish: 0,
+    color: 0,
+  };
+  if (tree.error) return counts;
+  walk(tree, (node, ancestors) => {
+    if (node.type === 'ImportExpression') counts.importExpr++;
+    if (node.type === 'ObjectExpression') {
+      for (const prop of node.properties) if (prop.type === 'SpreadElement') counts.objSpreadRest++;
+    }
+    if (node.type === 'ObjectPattern') {
+      for (const prop of node.properties) if (prop.type === 'RestElement') counts.objSpreadRest++;
+    }
+    if (node.type === 'ForOfStatement' && node.await) counts.forAwait++;
+    if (
+      (node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression') &&
+      node.async &&
+      node.generator
+    ) {
+      counts.asyncGen++;
+    }
+    if (
+      (node.type === 'FunctionDeclaration' ||
+        node.type === 'FunctionExpression' ||
+        node.type === 'ArrowFunctionExpression') &&
+      node.params.length > 0
+    ) {
+      const last = node.params[node.params.length - 1];
+      if (hasTrailingComma(text.slice(last.end, node.body.start))) counts.trailingComma++;
+    }
+    if ((node.type === 'CallExpression' || node.type === 'NewExpression') && node.arguments.length > 0) {
+      const last = node.arguments[node.arguments.length - 1];
+      if (hasTrailingComma(text.slice(last.end, node.end))) counts.trailingComma++;
+    }
+    if (node.type === 'Literal' && node.bigint !== undefined) counts.bigint++;
+    if (node.type === 'Literal' && node.regex) {
+      if (node.regex.flags.includes('s')) counts.dotAll++;
+      if (PROPERTY_ESCAPE.test(node.regex.pattern)) counts.regex++;
+      if (NAMED_GROUP.test(node.regex.pattern)) counts.regexNamed++;
+    }
+    if (node.type === 'Literal' && typeof node.value === 'string') {
+      if (PROPERTY_ESCAPE.test(node.value)) counts.string++;
+      counts.color += countSlashColors(node.value, { stripTailwindClassTokens: true });
+    }
+    if (node.type === 'TemplateElement') {
+      counts.color += countSlashColors(node.value.cooked || '', { stripTailwindClassTokens: true });
+    }
+    if (
+      node.type === 'CallExpression' &&
+      node.callee.type === 'Identifier' &&
+      node.callee.name === 'BigInt' &&
+      !isGuarded(text, ancestors, node)
+    ) {
+      if (isCoreJsToBigInt(text, ancestors)) counts.coreJsBigInt++;
+      else counts.call++;
+    }
+    if (node.type === 'ChainExpression') counts.chain++;
+    if (
+      (node.type === 'LogicalExpression' && node.operator === '??') ||
+      (node.type === 'AssignmentExpression' && node.operator === '??=')
+    ) {
+      counts.nullish++;
+    }
+  });
+  return counts;
+}
+
 function scanJs(files, root, counters) {
   for (const file of files) {
     const name = relative(root, file);
@@ -162,89 +257,9 @@ function scanJs(files, root, counters) {
       continue;
     }
     const text = readFileSync(file, 'utf8');
-    const old = parseFile(text, 2017);
-    if (old.error) add(counters.parse, name, 1);
-    const tree = parseFile(text, 'latest');
-    if (tree.error) {
-      add(counters.unreadable, name, 1);
-      continue;
-    }
-    const counts = {
-      importExpr: 0,
-      dotAll: 0,
-      objSpreadRest: 0,
-      forAwait: 0,
-      asyncGen: 0,
-      trailingComma: 0,
-      bigint: 0,
-      call: 0,
-      coreJsBigInt: 0,
-      regex: 0,
-      regexNamed: 0,
-      string: 0,
-      chain: 0,
-      nullish: 0,
-      color: 0,
-    };
-    walk(tree, (node, ancestors) => {
-      if (node.type === 'ImportExpression') counts.importExpr++;
-      if (node.type === 'ObjectExpression') {
-        for (const prop of node.properties) if (prop.type === 'SpreadElement') counts.objSpreadRest++;
-      }
-      if (node.type === 'ObjectPattern') {
-        for (const prop of node.properties) if (prop.type === 'RestElement') counts.objSpreadRest++;
-      }
-      if (node.type === 'ForOfStatement' && node.await) counts.forAwait++;
-      if (
-        (node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression') &&
-        node.async &&
-        node.generator
-      ) {
-        counts.asyncGen++;
-      }
-      if (
-        (node.type === 'FunctionDeclaration' ||
-          node.type === 'FunctionExpression' ||
-          node.type === 'ArrowFunctionExpression') &&
-        node.params.length > 0
-      ) {
-        const last = node.params[node.params.length - 1];
-        if (startsWithComma(text.slice(last.end, node.body.start))) counts.trailingComma++;
-      }
-      if ((node.type === 'CallExpression' || node.type === 'NewExpression') && node.arguments.length > 0) {
-        const last = node.arguments[node.arguments.length - 1];
-        if (startsWithComma(text.slice(last.end, node.end))) counts.trailingComma++;
-      }
-      if (node.type === 'Literal' && node.bigint !== undefined) counts.bigint++;
-      if (node.type === 'Literal' && node.regex) {
-        if (node.regex.flags.includes('s')) counts.dotAll++;
-        if (PROPERTY_ESCAPE.test(node.regex.pattern)) counts.regex++;
-        if (NAMED_GROUP.test(node.regex.pattern)) counts.regexNamed++;
-      }
-      if (node.type === 'Literal' && typeof node.value === 'string') {
-        if (PROPERTY_ESCAPE.test(node.value)) counts.string++;
-        counts.color += countSlashColors(node.value, { stripTailwindClassTokens: true });
-      }
-      if (node.type === 'TemplateElement') {
-        counts.color += countSlashColors(node.value.cooked || '', { stripTailwindClassTokens: true });
-      }
-      if (
-        node.type === 'CallExpression' &&
-        node.callee.type === 'Identifier' &&
-        node.callee.name === 'BigInt' &&
-        !isGuarded(text, ancestors, node)
-      ) {
-        if (isCoreJsToBigInt(text, ancestors)) counts.coreJsBigInt++;
-        else counts.call++;
-      }
-      if (node.type === 'ChainExpression') counts.chain++;
-      if (
-        (node.type === 'LogicalExpression' && node.operator === '??') ||
-        (node.type === 'AssignmentExpression' && node.operator === '??=')
-      ) {
-        counts.nullish++;
-      }
-    });
+    const counts = scanJsText(text);
+    add(counters.parse, name, counts.parse);
+    add(counters.unreadable, name, counts.unreadable);
     add(counters.importExpr, name, counts.importExpr);
     add(counters.dotAll, name, counts.dotAll);
     add(counters.objSpreadRest, name, counts.objSpreadRest);
@@ -272,49 +287,90 @@ function cssOf(file) {
   return blocks.join('\n');
 }
 
+function parentContextKey(rule) {
+  const chain = [];
+  for (let p = rule.parent; p && p.type !== 'root'; p = p.parent) {
+    if (p.type === 'atrule') chain.push(`@${p.name.toLowerCase()} ${p.params.replace(/\s+/g, ' ').trim()}`);
+  }
+  return chain.reverse().join(' > ');
+}
+
+function declsKey(rule) {
+  return rule.nodes
+    .filter((n) => n.type === 'decl')
+    .map((d) => `${d.prop.trim().toLowerCase()}:${d.value.trim()}${d.important ? '!important' : ''}`)
+    .join(';');
+}
+
+const SCOPED_NO_FOCUS_WITHIN = /(?:^|[^-\w])html\[data-legacy-no-focus-within\]|:root\[data-legacy-no-focus-within\]/i;
+
+export function scanCssText(text) {
+  const reducedMotion = (text.match(/@media[^{]*prefers-reduced-motion/g) || []).length;
+  const parsed = postcss.parse(text);
+  let slashColorCount = 0;
+  let hex48Count = 0;
+  let unsplitFocusWithin = 0;
+  let unscopedNotFocusWithin = 0;
+  const webkitPlaceholderKeys = new Set();
+  const placeholderRules = [];
+
+  parsed.walkDecls((decl) => {
+    slashColorCount += countSlashColors(decl.value);
+    const noUrls = decl.value.replace(/url\([^)]*\)/gi, '');
+    hex48Count += (noUrls.match(HEX_48) || []).length;
+  });
+
+  parsed.walkRules((rule) => {
+    const parts = splitSelectors(rule.selector);
+    if (parts.length > 1 && parts.some((p) => /:focus-within\b/i.test(p))) {
+      unsplitFocusWithin++;
+    }
+    for (const p of parts) {
+      if (/:not\([^)]*\[data-legacy-focus-within\][^)]*\)/i.test(p) && !SCOPED_NO_FOCUS_WITHIN.test(p)) {
+        unscopedNotFocusWithin++;
+      }
+    }
+    const hasPlaceholder = parts.some((p) => /::placeholder\b/i.test(p));
+    const hasWebkitPlaceholder = parts.some((p) => /::-webkit-input-placeholder\b/i.test(p));
+    if (hasPlaceholder) {
+      placeholderRules.push({ rule, parts });
+    }
+    if (hasWebkitPlaceholder && parts.length === 1) {
+      webkitPlaceholderKeys.add(`${parentContextKey(rule)}\0${parts[0].trim()}\0${declsKey(rule)}`);
+    }
+  });
+
+  let uncoveredPlaceholder = 0;
+  for (const { rule, parts } of placeholderRules) {
+    if (parts.length > 1) {
+      uncoveredPlaceholder++;
+      continue;
+    }
+    const companion = parts[0].replace(/::placeholder\b/gi, '::-webkit-input-placeholder').trim();
+    const key = `${parentContextKey(rule)}\0${companion}\0${declsKey(rule)}`;
+    if (!webkitPlaceholderKeys.has(key)) uncoveredPlaceholder++;
+  }
+
+  return {
+    reducedMotion,
+    cssColor: slashColorCount,
+    hex48: hex48Count,
+    placeholder: uncoveredPlaceholder,
+    focusWithin: unsplitFocusWithin,
+    unscopedFocusWithin: unscopedNotFocusWithin,
+  };
+}
+
 function scanCss(files, root, counters) {
   for (const file of files) {
     const name = relative(root, file);
-    const text = cssOf(file);
-    add(counters.reducedMotion, name, (text.match(/@media[^{]*prefers-reduced-motion/g) || []).length);
-
-    const parsed = postcss.parse(text);
-    let slashColorCount = 0;
-    let hex48Count = 0;
-    let unsplitFocusWithin = 0;
-    let placeholderRules = 0;
-    let webkitPlaceholderRules = 0;
-    let mixedPlaceholderRules = 0;
-
-    parsed.walkDecls((decl) => {
-      slashColorCount += countSlashColors(decl.value);
-      const noUrls = decl.value.replace(/url\([^)]*\)/gi, '');
-      hex48Count += (noUrls.match(HEX_48) || []).length;
-    });
-
-    parsed.walkRules((rule) => {
-      const parts = splitSelectors(rule.selector);
-      if (parts.length > 1 && parts.some((p) => /:focus-within\b/i.test(p))) {
-        unsplitFocusWithin++;
-      }
-      const hasPlaceholder = parts.some((p) => /::placeholder\b/i.test(p));
-      const hasWebkitPlaceholder = parts.some((p) => /::-webkit-input-placeholder\b/i.test(p));
-      if (hasPlaceholder) {
-        placeholderRules++;
-        if (parts.length > 1) mixedPlaceholderRules++;
-      }
-      if (hasWebkitPlaceholder) {
-        webkitPlaceholderRules++;
-      }
-    });
-
-    const uncoveredPlaceholder =
-      mixedPlaceholderRules + (placeholderRules > webkitPlaceholderRules ? placeholderRules - webkitPlaceholderRules : 0);
-
-    add(counters.cssColor, name, slashColorCount);
-    add(counters.hex48, name, hex48Count);
-    add(counters.placeholder, name, uncoveredPlaceholder);
-    add(counters.focusWithin, name, unsplitFocusWithin);
+    const counts = scanCssText(cssOf(file));
+    add(counters.reducedMotion, name, counts.reducedMotion);
+    add(counters.cssColor, name, counts.cssColor);
+    add(counters.hex48, name, counts.hex48);
+    add(counters.placeholder, name, counts.placeholder);
+    add(counters.focusWithin, name, counts.focusWithin);
+    add(counters.unscopedFocusWithin, name, counts.unscopedFocusWithin);
   }
 }
 
@@ -335,7 +391,7 @@ function main() {
   const js = files.filter((f) => f.endsWith('.js'));
   const css = files.filter((f) => f.endsWith('.css') || f.endsWith('.html'));
   const counters = {
-    parse: newCounter('JS files that do not parse as ES2017 (newer syntax than Chromium 56 knows)'),
+    parse: newCounter('JS files that do not parse as classic ES2017 scripts (newer syntax or ES module syntax)'),
     unreadable: newCounter('JS files that do not parse at all'),
     importExpr: newCounter('import(...) dynamic imports (Chromium 63+)'),
     dotAll: newCounter('regex /s dotAll flags (Chromium 62+)'),
@@ -353,8 +409,9 @@ function main() {
     jsColor: newCounter('space-separated rgb()/hsl() with a slash, in JS strings (Chromium 65+)'),
     cssColor: newCounter('space-separated rgb()/hsl() with a slash, in CSS (Chromium 65+)'),
     hex48: newCounter('4/8-digit hex colours #rgba / #rrggbbaa in CSS (Chromium 62+)'),
-    placeholder: newCounter('unprefixed ::placeholder rules without ::-webkit-input-placeholder companion (Chromium 57+)'),
+    placeholder: newCounter('unprefixed ::placeholder rules without matching ::-webkit-input-placeholder companion (Chromium 57+)'),
     focusWithin: newCounter('unsplit :focus-within sharing a selector list with other selectors (Chromium 60+)'),
+    unscopedFocusWithin: newCounter('unscoped :not([data-legacy-focus-within]) missing html/:root[data-legacy-no-focus-within] (Hard Invariant #2)'),
     coreJsBigInt: newCounter('core-js internal to-big-int helper (dead on M56 unless BigInt APIs called)', 'info'),
     jassubInfo: newCounter('known-unsupported jassub-worker files skipped from strict M56 gate', 'info'),
     reducedMotion: newCounter('@media (prefers-reduced-motion) rules (Chromium 56/63 skip them; fine)', 'info'),
@@ -367,4 +424,6 @@ function main() {
   process.exit(failed ? 1 : 0);
 }
 
-main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
+}

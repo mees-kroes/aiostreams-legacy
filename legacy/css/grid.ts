@@ -82,6 +82,7 @@ export function addGridFallbacks(root: Root): void {
     if (!sels.length) return;
 
     let displayDecl: Declaration | null = null;
+    let hasNonGridDisplay = false;
     let colsDecl: Declaration | null = null;
     let colSpanDecl: Declaration | null = null;
     let flowDecl: Declaration | null = null;
@@ -100,8 +101,15 @@ export function addGridFallbacks(root: Root): void {
       if (node.type !== 'decl') return;
       const prop = node.prop.toLowerCase();
       const val = node.value.trim().toLowerCase();
-      if (prop === 'display' && (val === 'grid' || val === 'inline-grid')) displayDecl = node;
-      else if (prop === 'grid-template-columns') colsDecl = node;
+      if (prop === 'display') {
+        if (val === 'grid' || val === 'inline-grid') {
+          displayDecl = node;
+          hasNonGridDisplay = false;
+        } else {
+          displayDecl = null;
+          hasNonGridDisplay = true;
+        }
+      } else if (prop === 'grid-template-columns') colsDecl = node;
       else if (prop === 'grid-column') colSpanDecl = node;
       else if (prop === 'grid-auto-flow') flowDecl = node;
       else if (prop === 'grid-auto-columns') autoColsDecl = node;
@@ -115,6 +123,10 @@ export function addGridFallbacks(root: Root): void {
       else if (prop === 'justify-items') justifyItemsDecl = node;
       else if (prop === 'justify-self') justifySelfDecl = node;
     });
+
+    // Skip rules with an explicit non-grid display (e.g. `display: flex; align-content: center;
+    // justify-content: center;`) so they never receive grid container or child fallbacks.
+    if (hasNonGridDisplay) return;
 
     // LightningCSS expands Tailwind's place-* shorthands into align-*/justify-* longhand pairs
     // before lowerStylesheet runs, so recognise both shorthand and expanded forms.
@@ -156,12 +168,21 @@ export function addGridFallbacks(root: Root): void {
     const bucket = pushBucket(buckets, media);
 
     // Combined centered grid container (e.g. `#splash { display: grid; place-items: center; }`):
-    // center children directly without forcing `> * { width: 100% }`.
-    if (displayDecl && (piVal === 'center' || pcVal === 'center')) {
+    // center children directly without forcing `> * { width: 100% }`, only when no track/flow/span
+    // declarations are also present on the same rule.
+    if (
+      displayDecl &&
+      (piVal === 'center' || pcVal === 'center') &&
+      !colsDecl &&
+      !flowDecl &&
+      !autoColsDecl &&
+      !colSpanDecl
+    ) {
       const imp = (displayDecl as Declaration).important;
       bucket.rules.push(
         makeRule(sels, [
           ['display', dispVal === 'inline-grid' ? 'inline-flex' : 'flex', imp],
+          ['flex-direction', 'row'],
           ['flex-wrap', 'wrap'],
           ['align-items', 'center'],
           ['justify-content', 'center'],
@@ -176,6 +197,7 @@ export function addGridFallbacks(root: Root): void {
         bucket.rules.push(
           makeRule(sels, [
             ['display', 'flex', imp],
+            ['flex-direction', 'row'],
             ['flex-wrap', 'wrap'],
             ['align-items', 'stretch'],
           ]),
@@ -194,6 +216,7 @@ export function addGridFallbacks(root: Root): void {
         bucket.rules.push(
           makeRule(sels, [
             ['display', 'inline-flex', imp],
+            ['flex-direction', 'row'],
             ['flex-wrap', 'wrap'],
           ])
         );
@@ -326,16 +349,24 @@ export function addGridFallbacks(root: Root): void {
           makeRule(sels, [
             ['align-items', 'center'],
             ['justify-content', 'center'],
-          ]),
-          makeRule(
-            sels.map((s) => (SINGLE_CLASS.test(s) ? `.grid${s} > *` : `${s} > *`)),
-            [
-              ['flex', '0 1 auto'],
-              ['width', 'auto'],
-              ['margin-bottom', '0'],
-            ]
-          )
+          ])
         );
+        if (!colsDecl && !autoColsDecl) {
+          bucket.rules.push(
+            makeRule(
+              sels.map((s) =>
+                !displayDecl && SINGLE_CLASS.test(s)
+                  ? `.grid:not([class*="grid-cols-"])${s} > *`
+                  : `${s} > *`
+              ),
+              [
+                ['flex', '0 1 auto'],
+                ['width', 'auto'],
+                ['margin-bottom', '0'],
+              ]
+            )
+          );
+        }
       } else if (piVal === 'start') {
         handledPlaceItems = true;
         bucket.rules.push(
@@ -367,16 +398,24 @@ export function addGridFallbacks(root: Root): void {
           ['align-items', 'center'],
           ['justify-content', 'center'],
           ['align-content', 'center'],
-        ]),
-        makeRule(
-          sels.map((s) => (SINGLE_CLASS.test(s) ? `.grid${s} > *` : `${s} > *`)),
-          [
-            ['flex', '0 1 auto'],
-            ['width', 'auto'],
-            ['margin-bottom', '0'],
-          ]
-        )
+        ])
       );
+      if (!colsDecl && !autoColsDecl) {
+        bucket.rules.push(
+          makeRule(
+            sels.map((s) =>
+              !displayDecl && SINGLE_CLASS.test(s)
+                ? `.grid:not([class*="grid-cols-"])${s} > *`
+                : `${s} > *`
+            ),
+            [
+              ['flex', '0 1 auto'],
+              ['width', 'auto'],
+              ['margin-bottom', '0'],
+            ]
+          )
+        );
+      }
     }
 
     let handledPlaceSelf = false;
@@ -435,20 +474,42 @@ export function addGridFallbacks(root: Root): void {
 
   const nodes: ChildNode[] = [];
   for (const bucket of buckets) {
-    const all = [...bucket.rules, ...bucket.colSpanRules];
-    if (!all.length) continue;
+    if (!bucket.rules.length) continue;
     if (!bucket.media) {
-      nodes.push(...all);
+      nodes.push(...bucket.rules);
     } else {
       const mediaBlock = postcss.atRule({ name: 'media', params: bucket.media });
-      mediaBlock.append(...all);
+      mediaBlock.append(...bucket.rules);
+      nodes.push(mediaBlock);
+    }
+  }
+  // Emit col-span-* rules after all base and responsive grid-cols-* buckets so base
+  // col-span-full / col-span-2 is not overwritten by equal-specificity responsive .md:grid-cols-4.
+  for (const bucket of buckets) {
+    if (!bucket.media && bucket.colSpanRules.length) {
+      nodes.push(...bucket.colSpanRules);
+    }
+  }
+  for (const bucket of buckets) {
+    if (bucket.media && bucket.colSpanRules.length) {
+      const mediaBlock = postcss.atRule({ name: 'media', params: bucket.media });
+      mediaBlock.append(...bucket.colSpanRules);
       nodes.push(mediaBlock);
     }
   }
   if (!nodes.length) return;
 
+  // Reset inherited --legacy-*-gap on children of gapless grids nested inside a .gap-* ancestor.
+  const gaplessGridReset = makeRule(
+    ['.grid:not([class*="gap-"]) > *', '.inline-grid:not([class*="gap-"]) > *'],
+    [
+      ['--legacy-row-gap', '0px'],
+      ['--legacy-column-gap', '0px'],
+    ]
+  );
+
   const supportsBlock = postcss.atRule({ name: 'supports', params: SUPPORTS_NOT_GRID });
-  supportsBlock.append(...nodes);
+  supportsBlock.append(gaplessGridReset, ...nodes);
 
   // Insert BEFORE the first pre-existing `@supports not (display: grid)` block so
   // hand-written overrides in legacy/css/legacy.css come AFTER generated utilities.

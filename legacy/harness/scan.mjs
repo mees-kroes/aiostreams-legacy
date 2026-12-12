@@ -6,7 +6,8 @@
 // CSS: text patterns for features M56 lacks. Text counts are approximate (minified
 // code, strings); parse errors and syntax counts are exact.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parse } from 'acorn';
 
 const JS_PATTERNS = [
@@ -72,12 +73,14 @@ function textOf(file) {
   return blocks.join('\n');
 }
 
-function startsWithComma(slice) {
-  return slice.replace(/^(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)+/, '').startsWith(',');
+export function hasTrailingComma(slice) {
+  const tokens = slice.replace(/\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|\s+/g, '');
+  const head = tokens.includes('=>') ? tokens.slice(0, tokens.indexOf('=>')) : tokens;
+  return head.endsWith(',)');
 }
 
 /** Syntax Chromium 56 can't parse, by syntax tree node. */
-const SYNTAX_CHECKS = [
+export const SYNTAX_CHECKS = [
   ['import(...) dynamic import [Chrome 63]', (n) => n.type === 'ImportExpression'],
   ['regex /s dotAll flag [Chrome 62]', (n) => Boolean(n.regex) && n.regex.flags.includes('s')],
   [
@@ -102,10 +105,10 @@ const SYNTAX_CHECKS = [
           n.type === 'ArrowFunctionExpression') &&
         n.params.length > 0
       ) {
-        return startsWithComma(text.slice(n.params[n.params.length - 1].end, n.body.start));
+        return hasTrailingComma(text.slice(n.params[n.params.length - 1].end, n.body.start));
       }
       if ((n.type === 'CallExpression' || n.type === 'NewExpression') && n.arguments.length > 0) {
-        return startsWithComma(text.slice(n.arguments[n.arguments.length - 1].end, n.end));
+        return hasTrailingComma(text.slice(n.arguments[n.arguments.length - 1].end, n.end));
       }
       return false;
     },
@@ -224,4 +227,6 @@ function main() {
   scanGroup('CSS (and index.html inline)', css, CSS_PATTERNS, root, false);
 }
 
-main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
+}

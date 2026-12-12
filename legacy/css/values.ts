@@ -106,12 +106,15 @@ export function overflowStandIn(prop: string, value: string): string | null {
   return value.trim().toLowerCase() === 'clip' ? 'hidden' : null;
 }
 
+const TEXT_DECO_LINE_RE =
+  /^(none|(underline|overline|line-through)(\s+(underline|overline|line-through))*)$/i;
+
 /** `text-decoration-line: underline` -> `text-decoration: underline` (Chrome 57 has text-decoration-line). */
 export function textDecorationLineStandIn(prop: string, value: string): string | null {
   if (prop.toLowerCase() !== 'text-decoration-line') return null;
-  const v = value.trim().toLowerCase();
-  if (/^(none|underline|overline|line-through)(\s+(underline|overline|line-through))*$/.test(v)) {
-    return value.trim();
+  const v = value.trim();
+  if (TEXT_DECO_LINE_RE.test(v)) {
+    return v;
   }
   return null;
 }

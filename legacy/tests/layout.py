@@ -107,12 +107,59 @@ MEASURE_DISCOVER = r"""
 })()
 """
 
+OPEN_HOME_HAS_ITEMS = r"""
+(function () {
+  var pages = document.querySelectorAll('[data-page="home"]');
+  for (var i = pages.length - 1; i >= 0; i--) {
+    var p = pages[i];
+    if (p.hasAttribute('inert')) continue;
+    var cs = getComputedStyle(p);
+    if (cs && cs.visibility === 'hidden') continue;
+    return !!p.querySelector('[data-ui=home-rows] [data-ui=media-row-item]');
+  }
+  return false;
+})()
+"""
+
+FOCUS_OPEN_HOME_FIRST_POSTER = r"""
+(function () {
+  var pages = document.querySelectorAll('[data-page="home"]');
+  var home = null;
+  for (var i = pages.length - 1; i >= 0; i--) {
+    var p = pages[i];
+    if (p.hasAttribute('inert')) continue;
+    var cs = getComputedStyle(p);
+    if (cs && cs.visibility === 'hidden') continue;
+    home = p;
+    break;
+  }
+  if (!home) return false;
+  var row = home.querySelector('[data-ui=home-rows] [data-ui=media-row]');
+  var item = row && row.querySelector('[data-ui=media-row-item]');
+  var target = item && item.querySelector('a, button, [tabindex]');
+  if (!target) return false;
+  target.focus();
+  return true;
+})()
+"""
+
 FOCUS_SERIES = r"""
 (function () {
-  var items = document.querySelectorAll('[data-ui=home-rows] [data-ui=media-row-item]');
-  for (var i = 0; i < items.length; i++) {
-    if (items[i].textContent.indexOf('Fixture Series') < 0) continue;
-    var target = items[i].querySelector('a, button, [tabindex]');
+  var pages = document.querySelectorAll('[data-page="home"]');
+  var home = null;
+  for (var i = pages.length - 1; i >= 0; i--) {
+    var p = pages[i];
+    if (p.hasAttribute('inert')) continue;
+    var cs = getComputedStyle(p);
+    if (cs && cs.visibility === 'hidden') continue;
+    home = p;
+    break;
+  }
+  if (!home) return false;
+  var items = home.querySelectorAll('[data-ui=home-rows] [data-ui=media-row-item]');
+  for (var j = 0; j < items.length; j++) {
+    if (items[j].textContent.indexOf('Fixture Series') < 0) continue;
+    var target = items[j].querySelector('a, button, [tabindex]');
     if (target) { target.focus(); return true; }
   }
   return false;
@@ -253,9 +300,10 @@ def check_tv_rail(checks):
         problems.append("Right did not leave rail")
     else:
         left_opacity = float(left_rail["opacity"]) if left_rail.get("opacity") is not None else 1.0
-        if left_opacity >= 0.5 and left_rail["width"] > 70:
-            problems.append("rail did not collapse after leaving (opacity=%s, width=%.1f)" % (
-                left_rail.get("opacity"), left_rail["width"]))
+        if left_rail["width"] > 70:
+            problems.append("rail nav-item width %.1fpx > 70px after leaving" % left_rail["width"])
+        if left_opacity >= 0.5:
+            problems.append("rail panel opacity %s >= 0.5 after leaving" % left_rail.get("opacity"))
 
     detail = "; ".join(problems) if problems else (
         "closed %.0fpx (opacity %s) -> open %.0fpx (opacity %s, clip %s) -> stayed open on Down -> collapsed" % (
@@ -323,10 +371,12 @@ def check_discover_grid(checks):
 
 def check_episodes_and_modal(checks):
     # Return to Home and scroll down to mount Row 3 (Fixture Shows / Fixture Series).
+    # PageStack keeps a hidden `inert` previous Home earlier in DOM order, so scope
+    # all Home queries to the open (non-inert, visible) [data-page="home"].
     walk_module.open_rail_page(checks.walk, "home")
-    checks.walk.wait_for(30, "[data-ui=home-rows] [data-ui=media-row-item]")
+    checks.walk.run("wait-until 30 " + " ".join(OPEN_HOME_HAS_ITEMS.split("\n")))
     checks.walk.run("wait 1.0")
-    checks.eval("(function () { var el = %s; if (el) el.focus(); return !!el; })()" % walk_module.FIRST_POSTER)
+    checks.eval(FOCUS_OPEN_HOME_FIRST_POSTER)
     checks.walk.run("wait 0.4")
 
     series_focused = bool(checks.eval(FOCUS_SERIES))
@@ -371,9 +421,13 @@ def check_episodes_and_modal(checks):
         if syn["top"] < head["top"] + 8:
             ep_problems.append("synopsis not below head (synopsis.top=%.1f < head.top=%.1f + 8)" % (
                 syn["top"], head["top"]))
+        if abs(head["left"] - syn["left"]) > 8:
+            ep_problems.append("head and synopsis left edges misaligned (head.left=%.1f vs synopsis.left=%.1f)" % (
+                head["left"], syn["left"]))
     ep_detail = "; ".join(ep_problems) if ep_problems else (
-        "thumb %.0fpx left of head (%.0f <= %.0f), synopsis below head (top %.0f >= %.0f)" % (
+        "thumb %.0fpx left of head (%.0f <= %.0f), head/synopsis left %.0f/%.0f, synopsis below head (top %.0f >= %.0f)" % (
             ep_data["thumb"]["width"], ep_data["thumb"]["right"], ep_data["head"]["left"],
+            ep_data["head"]["left"], ep_data["synopsis"]["left"],
             ep_data["synopsis"]["top"], ep_data["head"]["top"]))
     checks.add("episode-list-item", not ep_problems, ep_detail, ep_data)
 

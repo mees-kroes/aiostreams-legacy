@@ -5,6 +5,8 @@
 // native ClientRect instances.
 
 (function () {
+  'use strict';
+
   var clientRectProto =
     typeof ClientRect === 'function' && ClientRect.prototype ? ClientRect.prototype : null;
 
@@ -27,6 +29,20 @@
         }
       });
     }
+    if (!('toJSON' in clientRectProto)) {
+      clientRectProto.toJSON = function toJSON() {
+        return {
+          x: this.x,
+          y: this.y,
+          width: this.width,
+          height: this.height,
+          top: this.top,
+          right: this.right,
+          bottom: this.bottom,
+          left: this.left
+        };
+      };
+    }
   }
 
   function toNum(value) {
@@ -35,6 +51,9 @@
 
   if (typeof window.DOMRectReadOnly !== 'function') {
     var DOMRectReadOnly = function DOMRectReadOnly(x, y, width, height) {
+      if (!DOMRectReadOnly.prototype.isPrototypeOf(this)) {
+        throw new TypeError("Failed to construct 'DOMRectReadOnly': Please use the 'new' operator");
+      }
       Object.defineProperties(this, {
         _x: { value: toNum(x), writable: true, configurable: true },
         _y: { value: toNum(y), writable: true, configurable: true },
@@ -143,6 +162,9 @@
   if (typeof window.DOMRect !== 'function') {
     var BaseReadOnly = window.DOMRectReadOnly;
     var DOMRect = function DOMRect(x, y, width, height) {
+      if (!DOMRect.prototype.isPrototypeOf(this)) {
+        throw new TypeError("Failed to construct 'DOMRect': Please use the 'new' operator");
+      }
       BaseReadOnly.call(this, x, y, width, height);
     };
 

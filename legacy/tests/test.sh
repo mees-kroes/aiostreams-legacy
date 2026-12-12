@@ -29,9 +29,11 @@ UNIT_TESTS=(
   "$LEGACY_DIR/lite/reduced-motion.test.mjs"
   "$LEGACY_DIR/lite/lite-prelude.test.mjs"
   "$LEGACY_DIR/js/no-bigint-loader.test.mjs"
+  "$LEGACY_DIR/js/index.test.mjs"
   "$LEGACY_DIR/lite/lite-switch.test.mjs"
   "$LEGACY_DIR/prelude/prelude.test.mjs"
   "$LEGACY_DIR/css/lower.test.mjs"
+  "$LEGACY_DIR/harness/scan.test.mjs"
   "$LEGACY_DIR/tests/structural.test.mjs"
 )
 
@@ -125,9 +127,10 @@ test_boot() {
 test_walk() {
   local browser="$1"
   echo "== walk-$browser: remote-key walk through the main screens in Chromium $browser"
+  rm -f "$OUT/$browser/walk.json"
   local status=0
   "$TESTS_DIR/walk.sh" "$STAGED" --browser "$browser" --viewport "$TV_VIEWPORT" || status=$?
-  if python3 -I "$TESTS_DIR/walk-verdict.py" "$OUT/$browser/walk.json"; then
+  if [ "$status" -eq 0 ] && python3 -I "$TESTS_DIR/walk-verdict.py" "$OUT/$browser/walk.json"; then
     result PASS "walk-$browser"
   else
     result FAIL "walk-$browser"

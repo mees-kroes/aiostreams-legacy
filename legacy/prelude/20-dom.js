@@ -138,7 +138,9 @@ if (typeof DOMTokenList === 'function' && DOMTokenList.prototype && !DOMTokenLis
   DOMTokenList.prototype.replace = function replace(oldToken, newToken) {
     var oldStr = String(oldToken);
     var newStr = String(newToken);
-    if (!this.contains(oldStr)) return false;
+    var has = this.contains(oldStr);
+    this.contains(newStr);
+    if (!has) return false;
     if (oldStr !== newStr) {
       this.remove(oldStr);
       this.add(newStr);

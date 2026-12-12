@@ -58,7 +58,7 @@ function pluginPropertyEscapeCheck(): RsbuildPlugin {
           // Warned, not failed: a false match must not block a build.
           compilation.warnings.push(
             new compilation.compiler.webpack.WebpackError(
-              `legacy: ${name} still contains the regex property escape ${found[0]}; Chromium 63 throws on it`
+              `legacy: ${name} still contains the regex property escape ${found[0]}; Chromium 56 / 63 throws on it`
             )
           );
         }
@@ -78,8 +78,9 @@ function replaceOnce(code: string, from: string, to: string, what: string): stri
 /**
  * Dynamic import() came in Chrome 63; webgpu.ts has one webpackIgnore import()
  * that only runs on WebGPU-capable browsers. Hide the syntax inside new Function
- * behind a `'gpu' in navigator` check so Chromium 56 parses the chunk cleanly
- * while modern Chromium still loads WebGPU normally.
+ * deferred inside Promise.resolve().then(...) behind a `'gpu' in navigator` check
+ * so Chromium 56 parses the chunk cleanly, Tizen never calls new Function, and
+ * modern browsers under a strict CSP reject cleanly into loadModule()'s error handler.
  */
 const WEBGPU_FILE = /[\\/]packages[\\/]web[\\/]src[\\/]lib[\\/]playback[\\/]webgpu\.ts$/;
 const WEBGPU_IMPORT_FROM = [
@@ -92,35 +93,94 @@ const WEBGPU_IMPORT_FROM = [
 ].join('\n');
 const WEBGPU_IMPORT_TO =
   "(typeof navigator !== 'undefined' && 'gpu' in navigator" +
-  " ? (new Function('u', 'return import(u)') as (u: string) => Promise<GpuModule>)(" +
-  'new URL(__WEBGPU_PLAYER_MODULE__, new URL(__webpack_public_path__, location.href)).href)' +
+  ' ? Promise.resolve(new URL(__WEBGPU_PLAYER_MODULE__, new URL(__webpack_public_path__, location.href)).href)' +
+  ".then((u) => (new Function('u', 'return import(u)') as (u: string) => Promise<GpuModule>)(u))" +
   " : Promise.reject(new Error('WebGPU unsupported')))";
+
+export function transformWebGpuSource(code: string): string {
+  return replaceOnce(code, WEBGPU_IMPORT_FROM, WEBGPU_IMPORT_TO, 'webgpu.ts dynamic import()');
+}
 
 function pluginWebGpuDynamicImport(): RsbuildPlugin {
   return {
     name: 'legacy:webgpu-dynamic-import',
     setup(api) {
       api.transform({ test: WEBGPU_FILE, enforce: 'pre' }, ({ code }) =>
-        replaceOnce(code, WEBGPU_IMPORT_FROM, WEBGPU_IMPORT_TO, 'webgpu.ts dynamic import()')
+        transformWebGpuSource(code)
       );
     },
   };
 }
 
 /**
- * RegExp /s (dotAll) came in Chrome 62; versions.ts uses one literal `/^\/(.+)\/([a-z]*)$/s`.
- * Lower it explicitly to `[\s\S]` so no `/s` flag reaches Chromium 56 even if swc keeps it.
+ * RegExp /s (dotAll) came in Chrome 62; versions.ts uses one literal `/^\/(.+)\/([a-z]*)$/s`
+ * and also passes `'s'` dynamically to `new RegExp(rest, flags)` inside `toRegExp()`.
+ * Lower the literal to `[\s\S]` and rewrite `toRegExp()` so engines lacking dotAll
+ * strip `'s'` and replace unescaped `.` outside `[...]` with `[\s\S]`.
  */
 const VERSIONS_FILE = /[\\/]packages[\\/]web[\\/]src[\\/]lib[\\/]versions\.ts$/;
 const VERSIONS_DOTALL_FROM = 'const SLASHED = /^\\/(.+)\\/([a-z]*)$/s;';
 const VERSIONS_DOTALL_TO = 'const SLASHED = /^\\/([\\s\\S]+)\\/([a-z]*)$/;';
+const VERSIONS_TOREGEXP_FROM = [
+  "  const kept = [...new Set(`i${all}`)].filter((f) => 'imsu'.includes(f));",
+  '  try {',
+  "    return new RegExp(rest, kept.join(''));",
+  '  } catch {',
+  '    return null;',
+  '  }',
+].join('\n');
+const VERSIONS_TOREGEXP_TO = [
+  "  let kept = [...new Set(`i${all}`)].filter((f) => 'imsu'.includes(f));",
+  "  if (kept.includes('s') && (!('dotAll' in RegExp.prototype) || new RegExp('').dotAll === undefined)) {",
+  "    kept = kept.filter((f) => f !== 's');",
+  "    let lowered = '';",
+  '    let inClass = false;',
+  '    for (let i = 0; i < rest.length; i++) {',
+  '      const ch = rest[i];',
+  "      if (ch === '\\\\' && i + 1 < rest.length) {",
+  '        lowered += ch + rest[++i];',
+  "      } else if (ch === '[' && !inClass) {",
+  '        inClass = true;',
+  '        lowered += ch;',
+  "      } else if (ch === ']' && inClass) {",
+  '        inClass = false;',
+  '        lowered += ch;',
+  "      } else if (ch === '.' && !inClass) {",
+  "        lowered += '[\\\\s\\\\S]';",
+  '      } else {',
+  '        lowered += ch;',
+  '      }',
+  '    }',
+  '    rest = lowered;',
+  '  }',
+  '  try {',
+  "    return new RegExp(rest, kept.join(''));",
+  '  } catch {',
+  '    return null;',
+  '  }',
+].join('\n');
+
+export function transformVersionsSource(code: string): string {
+  const withLiteral = replaceOnce(
+    code,
+    VERSIONS_DOTALL_FROM,
+    VERSIONS_DOTALL_TO,
+    'versions.ts SLASHED /s regex'
+  );
+  return replaceOnce(
+    withLiteral,
+    VERSIONS_TOREGEXP_FROM,
+    VERSIONS_TOREGEXP_TO,
+    'versions.ts toRegExp() dynamic /s support'
+  );
+}
 
 function pluginVersionsDotAll(): RsbuildPlugin {
   return {
     name: 'legacy:versions-dotall',
     setup(api) {
       api.transform({ test: VERSIONS_FILE, enforce: 'pre' }, ({ code }) =>
-        replaceOnce(code, VERSIONS_DOTALL_FROM, VERSIONS_DOTALL_TO, 'versions.ts SLASHED /s regex')
+        transformVersionsSource(code)
       );
     },
   };

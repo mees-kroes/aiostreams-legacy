@@ -8,9 +8,43 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'acorn';
+import { hasTrailingComma } from './static-check.mjs';
 
 const REPO_DIR = fileURLToPath(new URL('../..', import.meta.url));
 const LEGACY_DIR = join(REPO_DIR, 'legacy');
+
+/** Returns trailing-comma violations in function params or call/new arguments (Chrome 58+). */
+function findParamOrCallTrailingCommas(text) {
+  const tree = parse(text, { ecmaVersion: 2017, sourceType: 'script', locations: true });
+  const hits = [];
+  (function walk(node) {
+    if (!node || typeof node.type !== 'string') return;
+    if (
+      (node.type === 'FunctionDeclaration' ||
+        node.type === 'FunctionExpression' ||
+        node.type === 'ArrowFunctionExpression') &&
+      node.params.length > 0
+    ) {
+      const last = node.params[node.params.length - 1];
+      if (hasTrailingComma(text.slice(last.end, node.body.start))) {
+        hits.push(`line ${node.loc.start.line}: trailing comma in function parameters`);
+      }
+    }
+    if ((node.type === 'CallExpression' || node.type === 'NewExpression') && node.arguments.length > 0) {
+      const last = node.arguments[node.arguments.length - 1];
+      if (hasTrailingComma(text.slice(last.end, node.end))) {
+        hits.push(`line ${node.loc.start.line}: trailing comma in call arguments`);
+      }
+    }
+    for (const key of Object.keys(node)) {
+      if (key === 'loc') continue;
+      const value = node[key];
+      if (Array.isArray(value)) value.forEach(walk);
+      else walk(value);
+    }
+  })(tree);
+  return hits;
+}
 
 test('Layer-1 structural lock: zero upstream edits under packages/ since tizen5-legacy and UPSTREAM-EDITS.md stays empty', (t) => {
   const git = (...args) =>
@@ -64,6 +98,11 @@ test('stage-tizen.mjs: patches boot.js for Chromium 56 / Tizen 4.0 (2018+) and k
     assert.doesNotThrow(
       () => parse(bootJs, { ecmaVersion: 2017, sourceType: 'script' }),
       'staged boot.js must parse as ES2017 (Chromium 56)'
+    );
+    assert.deepEqual(
+      findParamOrCallTrailingCommas(bootJs),
+      [],
+      'staged boot.js must not contain trailing commas in function params or call arguments (Chromium 58+)'
     );
 
     const configXml = readFileSync(join(tmp, 'tizen', 'config.xml'), 'utf8');

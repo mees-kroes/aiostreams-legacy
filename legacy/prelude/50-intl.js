@@ -36,8 +36,10 @@
         pluralCategories: type === 'ordinal' ? ['one', 'two', 'few', 'other'] : ['one', 'other']
       };
     };
-    PluralRules.supportedLocalesOf = function () {
-      return ['en'];
+    PluralRules.supportedLocalesOf = function (locales) {
+      if (locales === undefined) return [];
+      var list = typeof locales === 'string' ? [locales] : Array.from(locales);
+      return list.length ? ['en'] : [];
     };
     Intl.PluralRules = PluralRules;
   }

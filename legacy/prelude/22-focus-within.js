@@ -63,6 +63,20 @@
     true
   );
 
+  function focusedElement() {
+    var current = document.activeElement;
+    if (
+      current &&
+      current.nodeType === 1 &&
+      current !== document.body &&
+      current !== root &&
+      root.contains(current)
+    ) {
+      return current;
+    }
+    return null;
+  }
+
   window.addEventListener(
     'blur',
     function (event) {
@@ -71,27 +85,44 @@
     false
   );
 
+  window.addEventListener(
+    'focus',
+    function (event) {
+      if (event.target === event.currentTarget) {
+        var current = focusedElement();
+        if (current) applyChain(current);
+      }
+    },
+    false
+  );
+
   if (typeof MutationObserver === 'function') {
     var observer = new MutationObserver(function () {
       if (!activeChain.length) return;
-      for (var i = 0; i < activeChain.length; i++) {
-        if (!root.contains(activeChain[i])) {
-          var current = document.activeElement;
-          if (current && current !== document.body && current !== root && root.contains(current)) {
-            applyChain(current);
-          } else {
-            applyChain(null);
+      var stale =
+        activeChain[0] !== document.activeElement ||
+        activeChain[activeChain.length - 1] !== root;
+      if (!stale) {
+        for (var i = 0; i < activeChain.length - 1; i++) {
+          if (activeChain[i].parentNode !== activeChain[i + 1]) {
+            stale = true;
+            break;
           }
-          return;
         }
       }
+      if (stale) applyChain(focusedElement());
     });
-    observer.observe(root, { childList: true, subtree: true });
+    observer.observe(root, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['disabled', 'hidden']
+    });
   }
 
   // Sync if an element already had focus when the prelude loaded.
-  var initial = document.activeElement;
-  if (initial && initial !== document.body && initial !== root && root.contains(initial)) {
+  var initial = focusedElement();
+  if (initial) {
     applyChain(initial);
   }
 })();

@@ -29,8 +29,30 @@ function skipString(text: string, i: number): number {
   return j + 1;
 }
 
+/** True when `text[i]` is the opening `(` of a CSS `url(` token. */
+function isUrlOpen(text: string, i: number): boolean {
+  return text[i] === '(' && /(?:^|[^-\w])url$/i.test(text.slice(0, i));
+}
+
 /** Index of the bracket that closes the `(` or `[` at `i`, or -1. */
 export function findClose(text: string, i: number): number {
+  // Unquoted CSS <url-token> (e.g. `url(don't.png)`): quotes inside an unquoted
+  // url() do NOT open a string; scan raw characters (respecting `\` escapes) to `)`.
+  if (isUrlOpen(text, i)) {
+    let k = i + 1;
+    while (k < text.length && /\s/.test(text[k])) k++;
+    if (k < text.length && text[k] !== '"' && text[k] !== "'") {
+      while (k < text.length) {
+        if (text[k] === '\\') {
+          k = skipEscape(text, k);
+          continue;
+        }
+        if (text[k] === ')') return k;
+        k++;
+      }
+      return -1;
+    }
+  }
   const stack: string[] = [OPENERS[text[i]]];
   let j = i + 1;
   while (j < text.length) {
@@ -41,6 +63,12 @@ export function findClose(text: string, i: number): number {
     }
     if (char === '"' || char === "'") {
       j = skipString(text, j);
+      continue;
+    }
+    if (char === '(' && isUrlOpen(text, j)) {
+      const close = findClose(text, j);
+      if (close === -1) return -1;
+      j = close + 1;
       continue;
     }
     if (OPENERS[char]) stack.push(OPENERS[char]);

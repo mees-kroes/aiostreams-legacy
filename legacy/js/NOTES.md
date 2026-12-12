@@ -17,9 +17,16 @@ made each one unnecessary.
 - **`legacy/js/index.ts` build transforms:**
   - `legacy:webgpu-dynamic-import`: rewrites the single `webpackIgnore` dynamic `import()`
     (Chrome 63) in `packages/web/src/lib/playback/webgpu.ts` to a `'gpu' in navigator`-gated
-    `new Function('u', 'return import(u)')(...)` call so zero literal `import()` syntax is emitted.
+    `Promise.resolve(...).then((u) => (new Function('u', 'return import(u)') ...)(u))` call so
+    zero literal `import()` syntax is emitted. **CSP assumption:** on modern browsers that expose
+    `navigator.gpu`, loading the WebGPU player relies on `new Function` (so a strict CSP without
+    `unsafe-eval` blocks it); deferring `new Function` inside `.then(...)` ensures any CSP
+    `EvalError` becomes a rejected Promise handled by `loadModule()`'s fallback instead of a
+    synchronous throw. Tizen 4.0 / 5.0 lack `navigator.gpu` and never call `new Function`.
   - `legacy:versions-dotall`: rewrites the `/s` (dotAll, Chrome 62) literal in
-    `packages/web/src/lib/versions.ts` to `[\s\S]`.
+    `packages/web/src/lib/versions.ts` to `[\s\S]` and lowers dynamic `/s` / `(?s)` flags in
+    `toRegExp()` on engines lacking `RegExp.prototype.dotAll` (stripping `'s'` and replacing
+    unescaped `.` outside character classes `[...]` with `[\s\S]`).
 - **`legacy/prelude/15-domrect.js`:** `ClientRect.prototype.{x, y}`, `DOMRectReadOnly`,
   and `DOMRect` (Chrome 61), with live `top`/`bottom`/`left`/`right`, `toJSON()`, `fromRect()`,
   and `[Symbol.hasInstance]` recognizing native `ClientRect` instances (`lib/input/focus.ts`).
@@ -42,7 +49,7 @@ made each one unnecessary.
 ## Done by the build, no stand-in needed
 
 - Syntax (`?.`, `??`, class fields, catch without binding, ...): swc lowers it for the
-  `chrome >= 63` target set in `legacy/rsbuild.config.ts`.
+  `chrome >= 56` target set in `legacy/rsbuild.config.ts`.
 - Regex `\p{...}` property escapes (Chrome 64) and named groups (Chrome 64): swc lowers them in
   regex literals to explicit ranges, including `lib/input/keys.ts` and the reaction emoji test.
   `pluginPropertyEscapeCheck` in `index.ts` warns at build time if one survives in the output
@@ -150,18 +157,18 @@ made each one unnecessary.
   loading (SHA-512's round constants) would be wrong, so the module's 64-bit class is switched
   off (`MODULES` in the loader: `SHA2_64B.prototype.process` throws). A @noble module that names
   BigInt and is not in `MODULES` stops the build. Tests: `no-bigint-loader.test.mjs`.
-  - Still works on Chromium 63-66: loading, SHA-256 and PBKDF2-SHA-256 (they use 32-bit math).
-  - Does not work on Chromium 63-66: AES-GCM (`seal`/`unseal`; it also needs
+  - Still works on Chromium 56-66: loading, SHA-256 and PBKDF2-SHA-256 (they use 32-bit math).
+  - Does not work on Chromium 56-66: AES-GCM (`seal`/`unseal`; it also needs
     `DataView.prototype.setBigUint64`, Chrome 67, and throws a TypeError), and any 64-bit hash
     (SHA-512/384 throw; SHA-3 would stop the build until classified). So
-    **watch party does not work on 2019 TVs**: sealing a party message throws, unsealing returns
+    **watch party does not work on 2018-2019 TVs**: sealing a party message throws, unsealing returns
     null. 2020+ sets (M69+) have real BigInt and are unaffected.
 
 ## Known JS gaps left
 
 - `static/assets/jassub-worker*.js` (ASS/SSA subtitle renderer) are module workers copied as
   published: ES2022 syntax and `import.meta` (module workers need Chrome 80). The prelude does not
-  reach workers. ASS subtitles will not render on 2019 TVs.
+  reach workers. ASS subtitles will not render on 2018-2019 TVs.
 - `Intl.DateTimeFormat` `hourCycle` (Chrome 73) is ignored, so the 12/24-hour setting has no
   effect on M63-M72; the locale default applies.
 - `Intl.NumberFormat` `formatToParts` (64) and `style: 'unit'` (77), `Intl.Locale` (74,

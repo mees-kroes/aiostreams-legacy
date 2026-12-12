@@ -7,6 +7,8 @@
 //   (Chrome 56 accepts only 'start'|'end' for block and throws TypeError on 'nearest'/'center').
 
 (function () {
+  'use strict';
+
   var docEl = document.documentElement;
 
   function isPageRoot(el) {
@@ -75,9 +77,13 @@
 
     function winScrollTo(a, b) {
       if (a && typeof a === 'object') {
-        var x = a.left !== undefined ? Number(a.left) : window.scrollX || window.pageXOffset || 0;
-        var y = a.top !== undefined ? Number(a.top) : window.scrollY || window.pageYOffset || 0;
-        nativeWinScrollTo.call(window, x, y);
+        var rawX = a.left;
+        var rawY = a.top;
+        var curX = window.scrollX || window.pageXOffset || 0;
+        var curY = window.scrollY || window.pageYOffset || 0;
+        var nx = rawX !== undefined ? Number(rawX) : curX;
+        var ny = rawY !== undefined ? Number(rawY) : curY;
+        nativeWinScrollTo.call(window, isFinite(nx) ? nx : curX, isFinite(ny) ? ny : curY);
         return;
       }
       nativeWinScrollTo.apply(window, arguments);
@@ -85,9 +91,11 @@
 
     function winScrollBy(a, b) {
       if (a && typeof a === 'object') {
-        var dx = a.left !== undefined ? Number(a.left) : 0;
-        var dy = a.top !== undefined ? Number(a.top) : 0;
-        nativeWinScrollBy.call(window, dx, dy);
+        var rawDx = a.left;
+        var rawDy = a.top;
+        var ndx = rawDx !== undefined ? Number(rawDx) : 0;
+        var ndy = rawDy !== undefined ? Number(rawDy) : 0;
+        nativeWinScrollBy.call(window, isFinite(ndx) ? ndx : 0, isFinite(ndy) ? ndy : 0);
         return;
       }
       nativeWinScrollBy.apply(window, arguments);
@@ -99,37 +107,91 @@
   }
 
   // 3. Element.prototype.scrollTo / scroll / scrollBy (native from Chrome 61).
+  function checkElementReceiver(self, name) {
+    if (typeof Element === 'function' ? !(self instanceof Element) : !self || self.nodeType !== 1) {
+      throw new TypeError("Failed to execute '" + name + "' on 'Element': Illegal invocation");
+    }
+  }
+
   function elementScrollTo(a, b) {
-    var x;
-    var y;
-    var isObj = !!(a && typeof a === 'object');
-    if (isObj) {
-      x = a.left !== undefined ? Number(a.left) : this.scrollLeft;
-      y = a.top !== undefined ? Number(a.top) : this.scrollTop;
+    checkElementReceiver(this, 'scrollTo');
+    var hasX = false;
+    var hasY = false;
+    var x = 0;
+    var y = 0;
+    if (a && typeof a === 'object') {
+      var rawX = a.left;
+      var rawY = a.top;
+      if (rawX !== undefined) {
+        var nx = Number(rawX);
+        if (isFinite(nx)) {
+          x = nx;
+          hasX = true;
+        }
+      }
+      if (rawY !== undefined) {
+        var ny = Number(rawY);
+        if (isFinite(ny)) {
+          y = ny;
+          hasY = true;
+        }
+      }
     } else {
-      x = arguments.length >= 1 ? Number(a) : 0;
-      y = arguments.length >= 2 ? Number(b) : 0;
+      if (arguments.length >= 1) {
+        var ax = Number(a);
+        if (isFinite(ax)) {
+          x = ax;
+          hasX = true;
+        }
+      }
+      if (arguments.length >= 2) {
+        var ay = Number(b);
+        if (isFinite(ay)) {
+          y = ay;
+          hasY = true;
+        }
+      }
     }
     if (isPageRoot(this)) {
-      window.scrollTo(x, y);
+      if (hasX || hasY) {
+        window.scrollTo(
+          hasX ? x : window.scrollX || window.pageXOffset || 0,
+          hasY ? y : window.scrollY || window.pageYOffset || 0
+        );
+      }
       return;
     }
-    if (!isObj || a.left !== undefined) this.scrollLeft = x;
-    if (!isObj || a.top !== undefined) this.scrollTop = y;
+    if (hasX) this.scrollLeft = x;
+    if (hasY) this.scrollTop = y;
   }
 
   function elementScrollBy(a, b) {
-    var dx;
-    var dy;
+    checkElementReceiver(this, 'scrollBy');
+    var dx = 0;
+    var dy = 0;
     if (a && typeof a === 'object') {
-      dx = a.left !== undefined ? Number(a.left) : 0;
-      dy = a.top !== undefined ? Number(a.top) : 0;
+      var rawDx = a.left;
+      var rawDy = a.top;
+      if (rawDx !== undefined) {
+        var ndx = Number(rawDx);
+        if (isFinite(ndx)) dx = ndx;
+      }
+      if (rawDy !== undefined) {
+        var ndy = Number(rawDy);
+        if (isFinite(ndy)) dy = ndy;
+      }
     } else {
-      dx = arguments.length >= 1 ? Number(a) : 0;
-      dy = arguments.length >= 2 ? Number(b) : 0;
+      if (arguments.length >= 1) {
+        var adx = Number(a);
+        if (isFinite(adx)) dx = adx;
+      }
+      if (arguments.length >= 2) {
+        var ady = Number(b);
+        if (isFinite(ady)) dy = ady;
+      }
     }
     if (isPageRoot(this)) {
-      window.scrollBy(dx, dy);
+      if (dx || dy) window.scrollBy(dx, dy);
       return;
     }
     if (dx) this.scrollLeft = this.scrollLeft + dx;
@@ -177,8 +239,18 @@
         return itemEnd - viewEnd;
       }
 
+      function isConnectedToDoc(node) {
+        if (!docEl) return false;
+        if (docEl.contains(node)) return true;
+        for (var cur = node; cur; cur = cur.parentNode || (cur.nodeType === 11 && cur.host)) {
+          if (cur === docEl) return true;
+        }
+        return false;
+      }
+
       Element.prototype.scrollIntoView = function scrollIntoView(arg) {
-        if (!this || typeof this.getBoundingClientRect !== 'function') {
+        checkElementReceiver(this, 'scrollIntoView');
+        if (typeof this.getBoundingClientRect !== 'function') {
           throw new TypeError("Failed to execute 'scrollIntoView' on 'Element': Illegal invocation");
         }
         if (arguments.length === 0 || arg === undefined || arg === null || typeof arg !== 'object') {
@@ -191,41 +263,50 @@
         var inline = rawInline === undefined ? 'nearest' : String(rawInline);
 
         var el = this;
-        var hitFixed = false;
-        for (var node = el.parentNode; node && node.nodeType === 1; node = node.parentNode) {
-          if (node === document.body || node === document.documentElement) break;
-          var style = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(node) : null;
-          if (style && style.position === 'fixed') {
-            hitFixed = true;
-          }
-          var canY =
-            node.scrollHeight > node.clientHeight &&
-            (!style || SCROLLABLE.test(style.overflowY || style.overflow || ''));
-          var canX =
-            node.scrollWidth > node.clientWidth &&
-            (!style || SCROLLABLE.test(style.overflowX || style.overflow || ''));
+        var elStyle = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(el) : null;
+        var hitFixed = !!(elStyle && elStyle.position === 'fixed');
+        if (!hitFixed) {
+          for (
+            var node = el.parentNode || (el.nodeType === 11 && el.host);
+            node;
+            node = node.parentNode || (node.nodeType === 11 && node.host)
+          ) {
+            if (node.nodeType === 11 && node.host) continue;
+            if (node.nodeType !== 1) break;
+            if (node === document.body || node === document.documentElement) break;
+            var style = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(node) : null;
+            if (style && style.position === 'fixed') {
+              hitFixed = true;
+            }
+            var canY =
+              node.scrollHeight > node.clientHeight &&
+              (!style || SCROLLABLE.test(style.overflowY || style.overflow || ''));
+            var canX =
+              node.scrollWidth > node.clientWidth &&
+              (!style || SCROLLABLE.test(style.overflowX || style.overflow || ''));
 
-          if (canY || canX) {
-            var itemRect = el.getBoundingClientRect();
-            var boxRect = node.getBoundingClientRect();
-            if (canY) {
-              var viewTop = boxRect.top + (node.clientTop || 0);
-              var viewBottom = viewTop + (node.clientHeight || boxRect.height);
-              var dy = axisDelta(itemRect.top, itemRect.bottom, viewTop, viewBottom, block);
-              if (dy) node.scrollTop = node.scrollTop + dy;
+            if (canY || canX) {
+              var itemRect = el.getBoundingClientRect();
+              var boxRect = node.getBoundingClientRect();
+              if (canY) {
+                var viewTop = boxRect.top + (node.clientTop || 0);
+                var viewBottom = viewTop + (node.clientHeight || boxRect.height);
+                var dy = axisDelta(itemRect.top, itemRect.bottom, viewTop, viewBottom, block);
+                if (dy) node.scrollTop = node.scrollTop + dy;
+              }
+              if (canX) {
+                var viewLeft = boxRect.left + (node.clientLeft || 0);
+                var viewRight = viewLeft + (node.clientWidth || boxRect.width);
+                var dx = axisDelta(itemRect.left, itemRect.right, viewLeft, viewRight, inline);
+                if (dx) node.scrollLeft = node.scrollLeft + dx;
+              }
             }
-            if (canX) {
-              var viewLeft = boxRect.left + (node.clientLeft || 0);
-              var viewRight = viewLeft + (node.clientWidth || boxRect.width);
-              var dx = axisDelta(itemRect.left, itemRect.right, viewLeft, viewRight, inline);
-              if (dx) node.scrollLeft = node.scrollLeft + dx;
-            }
+            if (hitFixed) break;
           }
-          if (hitFixed) break;
         }
 
-        // Scroll the viewport last unless contained inside a fixed element or disconnected.
-        if (!hitFixed && docEl && docEl.contains(el)) {
+        // Scroll the viewport last unless fixed or contained inside a fixed element or disconnected.
+        if (!hitFixed && isConnectedToDoc(el)) {
           var rect = el.getBoundingClientRect();
           var vpW = window.innerWidth || docEl.clientWidth || 0;
           var vpH = window.innerHeight || docEl.clientHeight || 0;

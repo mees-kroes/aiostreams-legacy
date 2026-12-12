@@ -34,11 +34,25 @@ const KNOWN_FUNCTIONAL = new Set([
   ':lang', ':nth-child', ':nth-last-child', ':nth-of-type', ':nth-last-of-type', ':host',
 ]);
 
+/** Additional pseudo-classes Chromium 63 supports beyond M56. */
+const M63_EXTRA_PSEUDO_CLASSES = new Set([':focus-within']);
+
 /** Pseudo-elements M56 knows (::placeholder arrived in Chrome 57); any ::-webkit-* one parses too. */
 const KNOWN_PSEUDO_ELEMENTS = new Set([
   '::before', '::after', '::first-line', '::first-letter', '::selection',
   '::backdrop', ':before', ':after', ':first-line', ':first-letter',
 ]);
+
+/** Additional pseudo-elements Chromium 63 supports beyond M56. */
+const M63_EXTRA_PSEUDO_ELEMENTS = new Set(['::placeholder']);
+
+function hasPseudoClass(name: string, allowM63: boolean): boolean {
+  return KNOWN_PSEUDO_CLASSES.has(name) || (allowM63 && M63_EXTRA_PSEUDO_CLASSES.has(name));
+}
+
+function hasPseudoElement(name: string, allowM63: boolean): boolean {
+  return KNOWN_PSEUDO_ELEMENTS.has(name) || (allowM63 && M63_EXTRA_PSEUDO_ELEMENTS.has(name));
+}
 
 interface Part {
   /** Combinator before this compound: '' for the first, else ' ', '>', '+' or '~'. */
@@ -187,26 +201,26 @@ function singleCompound(selector: string): string | null {
   return parts.length === 1 ? parts[0].compound : null;
 }
 
-/** True when a compound may go inside M63's :-webkit-any(): no nesting, no pseudo-elements. */
-function fitsWebkitAny(compound: string): boolean {
+/** True when a compound may go inside :-webkit-any(): no nesting, no pseudo-elements. */
+function fitsWebkitAny(compound: string, allowM63 = false): boolean {
   return splitCompound(compound).every((simple) => {
     if (isPseudoElement(simple)) return false;
     const { name, args } = pseudoParts(simple);
-    if (args === null) return !simple.startsWith(':') || KNOWN_PSEUDO_CLASSES.has(name);
-    if (name === ':not') return isPlainSimple(args);
+    if (args === null) return !simple.startsWith(':') || hasPseudoClass(name, allowM63);
+    if (name === ':not') return isPlainSimple(args, allowM63);
     return KNOWN_FUNCTIONAL.has(name);
   });
 }
 
-/** One simple selector without arguments that M63 knows, e.g. `.a`, `[x]`, `:hover`, `:lang(ar)`. */
-function isPlainSimple(text: string): boolean {
+/** One simple selector without arguments that M56 (or M63 when allowM63) knows, e.g. `.a`, `[x]`, `:hover`, `:lang(ar)`. */
+function isPlainSimple(text: string, allowM63 = false): boolean {
   const simples = splitCompound(text.trim());
   if (simples.length !== 1) return false;
   const simple = simples[0];
   if (isPseudoElement(simple)) return false;
   const { name, args } = pseudoParts(simple);
   if (args !== null) return name === ':lang' || name.startsWith(':nth-');
-  return !simple.startsWith(':') || KNOWN_PSEUDO_CLASSES.has(name);
+  return !simple.startsWith(':') || hasPseudoClass(name, allowM63);
 }
 
 /** Options that together mean "not this compound": not(a.b) = not(a) or not(b). */
@@ -353,21 +367,25 @@ function expandSelectorList(list: string): string[] {
 }
 
 /**
- * Scope a selector under html[data-legacy-no-focus-within] so negated
- * :not([data-legacy-focus-within]) can NEVER match on M63/Modern (Hard Invariant #2).
+ * Scope a selector under html[data-legacy-no-focus-within] (or :root[data-legacy-no-focus-within])
+ * so negated :not([data-legacy-focus-within]) can NEVER match on M63/Modern (Hard Invariant #2).
  */
 function scopeToNoFocusWithin(selector: string): string {
   const parts = splitComplex(selector);
   if (!parts.length) return selector;
   const firstSimples = splitCompound(parts[0].compound);
-  const firstLower = firstSimples[0]?.toLowerCase() ?? '';
-  if (firstLower === 'html') {
-    const rest = firstSimples.slice(1).join('');
+  const rootIdx = firstSimples.findIndex((s) => {
+    const lower = s.toLowerCase();
+    return lower === 'html' || lower === ':root';
+  });
+  if (rootIdx !== -1) {
+    const before = firstSimples.slice(0, rootIdx + 1).join('');
+    const rest = firstSimples.slice(rootIdx + 1).join('');
     const tail = parts
       .slice(1)
       .map((p) => combinatorText(p.combinator) + p.compound)
       .join('');
-    return `html[data-legacy-no-focus-within]${rest}${tail}`;
+    return `${before}[data-legacy-no-focus-within]${rest}${tail}`;
   }
   return `html[data-legacy-no-focus-within] ${selector}`;
 }
@@ -438,20 +456,22 @@ export function lowerSelectorList(list: string): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// What M56 parses
+// What M56 / M63 parses
 // ---------------------------------------------------------------------------
 
-function simpleParsesInM56(simple: string): boolean {
+function simpleParses(simple: string, allowM63: boolean): boolean {
   if (isTypeSelector(simple) || /^[.#[]/.test(simple)) return true;
-  if (simple.startsWith('::'))
-    return simple.toLowerCase().startsWith('::-webkit-') || KNOWN_PSEUDO_ELEMENTS.has(simple.toLowerCase());
+  if (simple.startsWith('::')) {
+    const lower = simple.toLowerCase();
+    return lower.startsWith('::-webkit-') || hasPseudoElement(lower, allowM63);
+  }
   const { name, args } = pseudoParts(simple);
-  if (args === null) return KNOWN_PSEUDO_CLASSES.has(name) || KNOWN_PSEUDO_ELEMENTS.has(name);
-  if (name === ':not') return isPlainSimple(args);
+  if (args === null) return hasPseudoClass(name, allowM63) || hasPseudoElement(name, allowM63);
+  if (name === ':not') return isPlainSimple(args, allowM63);
   if (name === ':-webkit-any') {
     return splitTopLevel(args, ',').every((selector) => {
       const compound = singleCompound(selector);
-      return compound !== null && fitsWebkitAny(compound);
+      return compound !== null && fitsWebkitAny(compound, allowM63);
     });
   }
   if (name.startsWith(':nth-')) return !/\sof\s/i.test(args);
@@ -461,9 +481,13 @@ function simpleParsesInM56(simple: string): boolean {
 /** True when Chromium 56 parses this complex selector. */
 export function parsesInM56(selector: string): boolean {
   return splitComplex(selector).every((part) =>
-    splitCompound(part.compound).every(simpleParsesInM56)
+    splitCompound(part.compound).every((simple) => simpleParses(simple, false))
   );
 }
 
-/** Alias kept for existing callers. */
-export const parsesInM63 = parsesInM56;
+/** True when Chromium 63 parses this complex selector (adds :focus-within and ::placeholder). */
+export function parsesInM63(selector: string): boolean {
+  return splitComplex(selector).every((part) =>
+    splitCompound(part.compound).every((simple) => simpleParses(simple, true))
+  );
+}
