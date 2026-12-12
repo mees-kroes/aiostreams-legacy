@@ -1367,16 +1367,16 @@ test('S2: the joined legacy-prelude.js (prelude/*.js in name order) parses as on
 // ---------------------------------------------------------------------------------------------
 // S1: nothing upstream is edited.
 
-test('S1: the only files changed since smart-tv-v0.16.0 are under legacy/ and .github/README.md', (t) => {
+test('S1: the only files changed since smart-tv-v0.17.0 are under legacy/ and .github/README.md', (t) => {
   const git = (...args) =>
     execFileSync('git', args, { cwd: REPO_DIR, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   try {
-    git('rev-parse', '--verify', '--quiet', 'smart-tv-v0.16.0^{commit}');
+    git('rev-parse', '--verify', '--quiet', 'smart-tv-v0.17.0^{commit}');
   } catch {
-    t.skip('no git checkout with the smart-tv-v0.16.0 tag here');
+    t.skip('no git checkout with the smart-tv-v0.17.0 tag here');
     return;
   }
-  const changed = git('diff', '--name-only', 'smart-tv-v0.16.0')
+  const changed = git('diff', '--name-only', 'smart-tv-v0.17.0')
     .split('\n')
     .concat(git('ls-files', '--others', '--exclude-standard').split('\n'))
     .filter(Boolean);

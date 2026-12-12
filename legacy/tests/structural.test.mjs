@@ -46,18 +46,18 @@ function findParamOrCallTrailingCommas(text) {
   return hits;
 }
 
-test('Layer-1 structural lock: zero upstream edits under packages/ since tizen5-legacy and UPSTREAM-EDITS.md stays empty', (t) => {
+test('Layer-1 structural lock: zero upstream edits under packages/ since smart-tv-v0.17.0 and UPSTREAM-EDITS.md stays empty', (t) => {
   const git = (...args) =>
     execFileSync('git', args, { cwd: REPO_DIR, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
 
   try {
-    git('rev-parse', '--verify', '--quiet', 'tizen5-legacy^{commit}');
+    git('rev-parse', '--verify', '--quiet', 'smart-tv-v0.17.0^{commit}');
   } catch {
-    t.skip('no git ref tizen5-legacy in this checkout');
+    t.skip('no git ref smart-tv-v0.17.0 in this checkout');
     return;
   }
 
-  const modifiedPackages = git('diff', '--name-only', 'tizen5-legacy', '--', 'packages/')
+  const modifiedPackages = git('diff', '--name-only', 'smart-tv-v0.17.0', '--', 'packages/')
     .split('\n')
     .filter(Boolean);
   const untrackedPackages = git('ls-files', '--others', '--exclude-standard', '--', 'packages/')

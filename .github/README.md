@@ -8,7 +8,7 @@ The AIOStreams project does not support this build. Do not report problems with 
 
 ## How this was made
 
-AI coding agents wrote almost all of `legacy/` in one night, on 2026-11-29, updated it to AIOStreams 2.39.0 / TV app 0.16.0 on 2026-12-12, and added Tizen 4.0 (Chromium 56) support on 2026-12-12. One person directed the work and did not read every line. No person has reviewed the code in full. Treat this build as an experiment.
+AI coding agents wrote almost all of `legacy/` in one night, on 2026-11-29, updated it to TV app 0.16.0 / 0.17.0 and added Tizen 4.0 (Chromium 56) support on 2026-12-12. One person directed the work and did not read every line. No person has reviewed the code in full. Treat this build as an experiment.
 
 ## Status
 
@@ -83,7 +83,7 @@ legacy/build.sh
 
 The build writes the package to `legacy/.out/main/AIOStreamsLegacy.wgt`.
 
-The package installs as a separate app named "AIOStreams Legacy" (app id `AIOSLegacy.aiostreams`). It is based on AIOStreams 2.39.0 (TV app version 0.16.0), upstream tag `smart-tv-v0.16.0` (commit `06bce837b`).
+The package installs as a separate app named "AIOStreams Legacy" (app id `AIOSLegacy.aiostreams`). It is based on TV app version 0.17.0, upstream tag `smart-tv-v0.17.0` (commit `ac5e6736b`).
 
 ## License
 

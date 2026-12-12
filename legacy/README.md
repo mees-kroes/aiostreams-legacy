@@ -41,10 +41,10 @@ conflict. Edits under `packages/` are a last resort, listed with the reason in
 
 ## Status (2026-12-12)
 
-Based on AIOStreams 2.39.0, TV app 0.16.0: upstream tag `smart-tv-v0.16.0` (commit `06bce837b`,
-2026-12-10), merged unchanged. Confirmed working on one real 2019 Samsung TV (Tizen 5.0) on
-2026-12-12; Tizen 4.0 (2018 TVs, Chromium 56.0.2924.0) support is verified in desktop Chromium 56,
-Chromium 63, and a current Chromium (hardware test on a 2018 Tizen 4.0 TV pending).
+Based on AIOStreams 2.39.0/2.39.1, TV app 0.17.0: upstream tag `smart-tv-v0.17.0` (commit `ac5e6736b`,
+2026-12-12), merged unchanged. Confirmed working on one real 2019 Samsung TV (Tizen 5.0) on
+2026-12-12 (0.16.0); Tizen 4.0 (2018 TVs, Chromium 56.0.2924.0) support and the 0.17.0 merge are
+verified in desktop Chromium 56, Chromium 63, and a current Chromium (hardware test on a 2018 Tizen 4.0 TV pending).
 
 Build, test, look:
 
