@@ -9,19 +9,22 @@
 # repo's own AIOStreams server from source with a throwaway database and user, a
 # fixture addon with made-up titles, and the browser.
 #
-# Usage: legacy/tests/walk.sh STAGED_DIR [--browser 63|47|modern] [--viewport WxH] [--walk main|scroll|switch]
+# Usage: legacy/tests/walk.sh STAGED_DIR [--browser 56|63|47|modern] [--viewport WxH] [--walk main|scroll|switch|layout]
 #   STAGED_DIR: a legacy/build.sh out-dir (uses STAGED_DIR/tizen) or a staged app folder.
 #   --browser: default 63. --viewport: CSS viewport, default 1280x720, the size the app
 #   lays out at on a TV (packages/web/src/lib/tv.ts sets width=1280; desktop Chromium
 #   ignores that meta tag, so the session sets the size). Not for 47: chromium47-session
 #   has no --viewport and lays out at 1920x1080.
 #   --walk: main (default, walk.py, the screens above), scroll (scroll.py: signs in the
-#   same way, then checks that rows and the page follow focus, with lite mode on and off)
-#   or switch (switch.py: the lite switch's hint and panel in the app, on the first
-#   screen, on home and in the player).
+#   same way, then checks that rows and the page follow focus, with lite mode on and off),
+#   switch (switch.py: the lite switch's hint and panel in the app, on the first
+#   screen, on home and in the player), or layout (layout.py: checks rendered geometry
+#   of the docked TV rail, settings 2-col grid, discover card grid, episode list item,
+#   and centered modal).
 # Output: STAGED_DIR/shots/<browser>/NN-step.png, walk.txt (log), walk.json.
 #   --walk scroll: STAGED_DIR/shots/scroll-<browser>/, scroll.txt (log), scroll.json.
 #   --walk switch: STAGED_DIR/shots/switch-<browser>/, switch.txt (log), switch.json.
+#   --walk layout: STAGED_DIR/shots/layout-<browser>/, layout.txt (log), layout.json.
 # Exit code: 0 every step reached, 1 a step was not reached, 2 bad arguments,
 # 3 modern browser asked for but none installed (skipped).
 set -euo pipefail
@@ -31,7 +34,7 @@ LEGACY_DIR="$(cd "$TESTS_DIR/.." && pwd)"
 SELF="$TESTS_DIR/walk.sh"
 
 usage() {
-  echo "Usage: legacy/tests/walk.sh STAGED_DIR [--browser 63|47|modern] [--viewport WxH] [--walk main|scroll|switch]" >&2
+  echo "Usage: legacy/tests/walk.sh STAGED_DIR [--browser 56|63|47|modern] [--viewport WxH] [--walk main|scroll|switch|layout]" >&2
   exit 2
 }
 
@@ -49,9 +52,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$STAGED" ] || usage
-case "$BROWSER" in 63|47|modern) ;; *) usage ;; esac
+case "$BROWSER" in 56|63|47|modern) ;; *) usage ;; esac
 case "$VIEWPORT" in [0-9]*x[0-9]*) ;; *) usage ;; esac
-case "$WALK" in main|scroll|switch) ;; *) usage ;; esac
+case "$WALK" in main|scroll|switch|layout) ;; *) usage ;; esac
 if [ "$BROWSER" = 47 ]; then
   VIEWPORT=""
 fi
@@ -80,6 +83,7 @@ find_modern_chromium() {
 }
 
 case "$BROWSER" in
+  56) SESSION_COMMAND='["/home/user/tools/chromium-56/bin/chromium56-session"]' ;;
   63) SESSION_COMMAND='["/home/user/tools/chromium-63/bin/chromium63-session"]' ;;
   47) SESSION_COMMAND='["/home/user/tools/chromium-47/bin/chromium47-session"]' ;;
   modern)
@@ -113,6 +117,9 @@ if [ "$WALK" = scroll ]; then
 elif [ "$WALK" = switch ]; then
   SHOTS="$STAGED/shots/switch-$BROWSER"
   WALK_SCRIPT="$TESTS_DIR/switch.py"
+elif [ "$WALK" = layout ]; then
+  SHOTS="$STAGED/shots/layout-$BROWSER"
+  WALK_SCRIPT="$TESTS_DIR/layout.py"
 fi
 RUN_ID="walk-$WALK-$BROWSER-$$"
 WORK="$LEGACY_DIR/.scratch/tests-server/$RUN_ID"

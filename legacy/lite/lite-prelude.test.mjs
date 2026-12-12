@@ -7,8 +7,10 @@ import vm from 'node:vm';
 const SOURCE = readFileSync(new URL('./lite-prelude.js', import.meta.url), 'utf8');
 
 const AGENTS = {
+  chromium56: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/56.0.2924.0 Safari/537.36',
   chromium63: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/63.0.3239.0 Safari/537.36',
   chromium85: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/85.0.4183.93 Safari/537.36',
+  tizen40: 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 4.0) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 TV Safari/537.36',
   tizen50: 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Version/5.0 TV Safari/537.36',
 };
 
@@ -37,10 +39,12 @@ function runPrelude({ agent, tizen = false, stored = null, storageThrows = false
   return { classes, window, nativeCalls, nativeMatchMedia };
 }
 
-test('on by default below Chromium 85', () => {
-  const page = runPrelude({ agent: AGENTS.chromium63 });
-  assert.ok(page.classes.has('legacy-lite'));
-  assert.equal(page.window.matchMedia('(prefers-reduced-motion: reduce)').matches, true);
+test('on by default below Chromium 85 (Chromium 63 and Chromium 56)', () => {
+  for (const agent of [AGENTS.chromium56, AGENTS.chromium63]) {
+    const page = runPrelude({ agent });
+    assert.ok(page.classes.has('legacy-lite'), agent);
+    assert.equal(page.window.matchMedia('(prefers-reduced-motion: reduce)').matches, true, agent);
+  }
 });
 
 test('off by default from Chromium 85, matchMedia untouched', () => {
@@ -49,9 +53,11 @@ test('off by default from Chromium 85, matchMedia untouched', () => {
   assert.equal(page.window.matchMedia, page.nativeMatchMedia);
 });
 
-test('Samsung agent without a Chrome token: on only where window.tizen exists', () => {
-  assert.ok(runPrelude({ agent: AGENTS.tizen50, tizen: true }).classes.has('legacy-lite'));
-  assert.equal(runPrelude({ agent: AGENTS.tizen50 }).classes.size, 0);
+test('Samsung agent without a Chrome token (Tizen 4.0 & 5.0): on only where window.tizen exists', () => {
+  for (const agent of [AGENTS.tizen40, AGENTS.tizen50]) {
+    assert.ok(runPrelude({ agent, tizen: true }).classes.has('legacy-lite'), agent);
+    assert.equal(runPrelude({ agent }).classes.size, 0, agent);
+  }
 });
 
 test('localStorage legacy.lite overrides both ways', () => {

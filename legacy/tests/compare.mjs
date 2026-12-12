@@ -1,7 +1,7 @@
-// Writes STAGED_DIR/shots/compare.html: one row per walk step with the screenshots of
-// two walks side by side (default: Chromium 63 and a current Chromium) and a rough
-// difference number. For people, not for code: open it in any browser and scroll.
-// Usage: node compare.mjs STAGED_DIR [LEFT RIGHT]   (default LEFT=63 RIGHT=modern)
+// Writes STAGED_DIR/shots/compare.html (or --out FILE): one row per walk step with the
+// screenshots of two walks side by side (default: Chromium 63 and a current Chromium) and
+// a rough difference number. For people, not for code: open it in any browser and scroll.
+// Usage: node compare.mjs STAGED_DIR [LEFT RIGHT] [--out FILE]   (default LEFT=63 RIGHT=modern)
 // Difference: both pictures are shrunk to 192x108 by averaging, then it is the share of
 // those small cells whose colour differs by more than DIFF_THRESHOLD in any channel.
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
@@ -193,12 +193,34 @@ ${body}
 `;
 }
 
+function parseArgs(argv) {
+  const pos = [];
+  let outArg = null;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--out') {
+      if (i + 1 >= argv.length) return null;
+      outArg = argv[++i];
+    } else if (arg.startsWith('--out=')) {
+      outArg = arg.slice('--out='.length);
+    } else if (arg.startsWith('-')) {
+      return null;
+    } else {
+      pos.push(arg);
+    }
+  }
+  if (pos.length < 1 || pos.length > 4) return null;
+  const [stagedArg, left = '63', right = 'modern', fourthOut] = pos;
+  return { stagedArg, left, right, outArg: outArg ?? fourthOut ?? null };
+}
+
 function main() {
-  const [stagedArg, left = '63', right = 'modern'] = process.argv.slice(2);
-  if (!stagedArg) {
-    console.error('Usage: node compare.mjs STAGED_DIR [LEFT RIGHT]');
+  const parsed = parseArgs(process.argv.slice(2));
+  if (!parsed) {
+    console.error('Usage: node compare.mjs STAGED_DIR [LEFT RIGHT] [--out FILE]');
     process.exit(2);
   }
+  const { stagedArg, left, right, outArg } = parsed;
   const shotsDir = join(resolve(stagedArg), 'shots');
   const leftWalk = readWalk(shotsDir, left);
   const rightWalk = readWalk(shotsDir, right);
@@ -214,7 +236,7 @@ function main() {
     const rightFile = rightStep?.screenshot ? join(shotsDir, right, rightStep.screenshot) : null;
     return { number: index + 1, name, left: leftStep, right: rightStep, percent: differencePercent(leftFile, rightFile) };
   });
-  const out = join(shotsDir, 'compare.html');
+  const out = outArg ? resolve(outArg) : join(shotsDir, 'compare.html');
   const temp = out + '.tmp';
   writeFileSync(temp, buildPage(left, right, leftWalk, rightWalk, rows));
   renameSync(temp, out);

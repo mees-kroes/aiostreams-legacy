@@ -1,9 +1,10 @@
-// Asks Chromium 63 itself which parts of a built stylesheet it rejects.
-// Usage: node legacy/css/check-css.mjs [out-dir]   (default legacy/.out/main; run legacy/env.sh first)
-// Writes <out-dir>/check/css/{test.html,data.js}, loads the page with chromium63-check
-// (file://, no server) and prints: selector lists the engine rejects (each drops its whole
-// rule), properties left with no value the engine accepts (var() values are not tested),
-// and the rule count the engine kept. Exit code is chromium63-check's.
+// Asks Chromium 56 or 63 itself which parts of a built stylesheet it rejects.
+// Usage: node legacy/css/check-css.mjs [out-dir] [--browser 56|63]   (default legacy/.out/main, --browser 56)
+// Writes <out-dir>/check/css-<browser>/{test.html,data.js}, loads the page with
+// chromium56-check / chromium63-check (file://, no server) and prints: selector lists
+// the engine rejects (each drops its whole rule), properties left with no value the
+// engine accepts (var() values are not tested), and the rule count the engine kept.
+// Exit code is the check tool's.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -11,13 +12,46 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const LEGACY_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const CHECK = '/home/user/tools/chromium-63/bin/chromium63-check';
+const CHECK_BINS = {
+  '56': '/home/user/tools/chromium-56/bin/chromium56-check',
+  '63': '/home/user/tools/chromium-63/bin/chromium63-check',
+};
 const postcss = createRequire(join(LEGACY_DIR, '..', 'packages', 'web', 'package.json'))('postcss');
 
 /** Properties that change nothing on a TV (scroll snapping, printing, scrollbars). */
 const IGNORED = /^(scroll-(margin|padding)|print-color-adjust|-ms-|scrollbar-)/;
 
-const out = resolve(process.argv[2] || join(LEGACY_DIR, '.out', 'main'));
+let browser = '56';
+let outArg = null;
+const argv = process.argv.slice(2);
+for (let i = 0; i < argv.length; i++) {
+  const arg = argv[i];
+  if (arg === '--browser') {
+    if (i + 1 >= argv.length) {
+      console.error('Usage: node legacy/css/check-css.mjs [out-dir] [--browser 56|63]');
+      process.exit(2);
+    }
+    browser = argv[++i];
+  } else if (arg.startsWith('--browser=')) {
+    browser = arg.slice('--browser='.length);
+  } else if (arg.startsWith('-')) {
+    console.error('Usage: node legacy/css/check-css.mjs [out-dir] [--browser 56|63]');
+    process.exit(2);
+  } else {
+    if (outArg !== null) {
+      console.error('Usage: node legacy/css/check-css.mjs [out-dir] [--browser 56|63]');
+      process.exit(2);
+    }
+    outArg = arg;
+  }
+}
+const CHECK = CHECK_BINS[browser];
+if (!CHECK) {
+  console.error(`check-css: unsupported --browser "${browser}" (expected 56 or 63)`);
+  process.exit(2);
+}
+
+const out = resolve(outArg || join(LEGACY_DIR, '.out', 'main'));
 const cssDir = join(out, 'tizen', 'static', 'css');
 const cssFile = readdirSync(cssDir).find((name) => name.endsWith('.css'));
 if (!cssFile) throw new Error(`no stylesheet in ${cssDir}`);
@@ -59,7 +93,7 @@ var kept = 0;
 console.log('rules kept by the engine: ' + kept + ' of ' + RULES);
 </script></body></html>`;
 
-const pageDir = join(out, 'check', 'css');
+const pageDir = join(out, 'check', `css-${browser}`);
 mkdirSync(pageDir, { recursive: true });
 // url() targets are not fetched from file://; they would only log failed requests.
 const cssText = css.replace(/url\([^)]*\)/g, 'none');
@@ -69,7 +103,7 @@ writeFileSync(
     `window.RULES=${ruleCount};window.CSS_TEXT=${JSON.stringify(cssText)};`
 );
 writeFileSync(join(pageDir, 'test.html'), page);
-console.log(`== Chromium 63 CSS check of ${join(cssDir, cssFile)}`);
+console.log(`== Chromium ${browser} CSS check of ${join(cssDir, cssFile)}`);
 try {
   const report = execFileSync(CHECK, ['--wait', '3', `file://${join(pageDir, 'test.html')}`], {
     encoding: 'utf8',
